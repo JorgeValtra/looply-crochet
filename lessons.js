@@ -692,8 +692,8 @@
     <style>
       .lesson-tool {color:#432c31;line-height:1.45;width:100%;max-width:100%;text-align:left}
       .lesson-tool .lt-box{background:#fff6f1;border-radius:19px;overflow:hidden;border:1px solid #f1dedb}
-      .lesson-tool .lt-top,.lesson-tool .lt-controls{display:flex;align-items:center;justify-content:space-between;gap:6px}
-      .lesson-tool .lt-top{padding:7px 10px 0 16px;font-size:.89rem;font-weight:650;color:#8c3652}
+      .lesson-tool .lt-titlebar,.lesson-tool .lt-controls{display:flex;align-items:center;justify-content:space-between;gap:6px}
+      .lesson-tool .lt-titlebar{padding:7px 10px 0 16px;font-size:.89rem;font-weight:650;color:#8c3652}
       .lesson-tool button{display:inline-flex;text-align:center;justify-content:center;gap:5px;align-items:center;font:inherit;font-weight:650;border-radius:30px;min-height:42px;padding:7px 11px;background:#fff;border:1px solid #e8d4d6;color:#81314b;cursor:pointer}
       .lesson-tool button:is(:hover,:focus-visible):enabled{background:#fff1f3}
       .lesson-tool button:focus-visible{outline:3px solid #216d6b;outline-offset:1px}
@@ -719,7 +719,7 @@
       .lesson-tool .lt-tools input.lt-range{flex:1 1 auto;width:0;min-width:35px;padding:0;margin:0;height:36px;accent-color:#a63f5e;cursor:pointer;background:transparent;border:none;box-shadow:none}
       .lesson-tool .lt-external{color:#396760;text-decoration:underline;text-underline-offset:3px;font-size:.88rem;font-weight:600;margin:14px auto 4px;display:block;width:fit-content}
       .lesson-tool .lt-external[hidden]{display:none}
-      @media(max-width:420px){.lesson-tool .lt-controls button{padding:8px 6px;font-size:.86rem;gap:3px}.lesson-tool .lt-copy{min-height:8em}.lesson-tool .lt-top{padding-left:11px}.lesson-tool .lt-hint{font-size:.76rem}}
+      @media(max-width:420px){.lesson-tool .lt-controls button{padding:8px 6px;font-size:.86rem;gap:3px}.lesson-tool .lt-copy{min-height:8em}.lesson-tool .lt-titlebar{padding-left:11px}.lesson-tool .lt-hint{font-size:.76rem}}
       .lesson-tool [hidden]{display:none!important}
       .lesson-tool .lt-mode{display:flex;align-items:center;background:#f4dfde;border-radius:30px;padding:3px}
       .lesson-tool .lt-mode button{border:none;background:transparent;padding:4px 11px;min-height:30px;font-size:.84rem}
@@ -742,7 +742,7 @@
         .lesson-tool .lt-angles .lt-home{flex:1.15 1 0}
         .lesson-tool .lt-mode button{padding:4px 8px}
         .lesson-tool button.lt-hand{padding:4px 1px;font-size:.8rem}
-        .lesson-tool .lt-top{gap:2px;font-size:.8rem;padding-right:9px}
+        .lesson-tool .lt-titlebar{gap:2px;font-size:.8rem;padding-right:9px}
         .lesson-tool .lt-canvas{height:clamp(190px,26dvh,254px)}
       }
       @media(max-width:370px){
@@ -765,7 +765,7 @@
         dialog:has(#lessonArea){max-height:96dvh}
         dialog:has(#lessonArea) .dhead{padding:5px 10px 5px 16px}
         dialog:has(#lessonArea) .dbody{padding:9px 12px 12px}
-        .lesson-tool .lt-top{padding-top:4px}
+        .lesson-tool .lt-titlebar{padding-top:4px}
         .lesson-tool .lt-canvas{height:clamp(150px,25dvh,175px)}
         .lesson-tool .lt-copy{min-height:5.4em;font-size:.92rem;margin:8px 0;line-height:1.38}
         .lesson-tool .lt-angles{margin-bottom:1px}
@@ -774,7 +774,7 @@
       }
     </style>
     <div class="lt-box">
-      <div class="lt-top"><span class="lt-number"></span><div class="lt-mode" role="group" aria-label="Lesson view" hidden>
+      <div class="lt-titlebar"><span class="lt-number"></span><div class="lt-mode" role="group" aria-label="Lesson view" hidden>
         <button type="button" class="lt-three" aria-label="3D model" aria-pressed="true">3D</button>
         <button type="button" class="lt-two" aria-label="2D diagram" aria-pressed="false">2D</button>
       </div><button type="button" class="lt-hand"></button></div>

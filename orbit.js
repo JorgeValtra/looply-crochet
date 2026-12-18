@@ -782,7 +782,7 @@ function ring3d(g, step, t, magic) {
       ring3d(g,step,t,key==='magic');
       // Before insertion, centre close-ups on the yarn crossing itself.
       const stage=step.state.stage;
-      if(stage<2&&g.focus)g.focus=blend([214,111,0],g.focus,stage===0?0:ease((t-.12)/.39));
+      if(stage<2&&g.focus)g.focus=blend([185,83,-4],g.focus,stage===0?0:ease((t-.12)/.39));
     }
     else{
       const h=pose3d(step,t,key,context,m);
