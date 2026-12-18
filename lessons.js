@@ -58,27 +58,17 @@
     for(const x of [80,140,200,260,320]) row+=v(x,187,pale);
     return row;
   })();
-  function post(x,top,base,height,links=1,stretch=false) {
-    let body=yarn(`M${base-8} 145 Q${x-25} ${top+height*.6} ${x-13} ${top} M${base+8} 145 Q${x+25} ${top+height*.5} ${x+12} ${top}`,dark);
-    if(stretch) body+=yarn(`M140 145 Q137 ${top+18} ${x-9} ${top} M200 145 Q202 ${top+17} ${x+9} ${top}`);
-    for(let j=1;j<=links;j++){
-      const y=top+height*j/(links+1);
-      const cx=mix(x,base,j/(links+1));
-      body+=group(cx,y,yarn('M-14 7 Q-1 4 14 -8',rose,9));
-    }
-    return body+v(x,top,rose,'both',.78);
-  }
   const create=(key)=>{
     const steps=[];
     let id=0;
-    const loop=(x,y=144)=>({id:id++,x,y});
+    const loop=(x,y=144,kind='start')=>({id:id++,x,y,kind});
     let state={x:161,y:65,loops:[loop(260)],target:200,through:[],catch:false,posts:[],focus:'both'};
     function add(type,title,text,values={}) {
       const prev=state;
       state={...state,...values};
       steps.push({type,title,text,prev,state});
     }
-    const catchYarn=(text='Sweep the hook under the working yarn. Catch the strand from back to front.')=>
+    const catchYarn=(text='Sweep the hook under the working yarn so the strand comes over the hook from back to front. Seat it in the groove.')=>
       add('catch','Yarn over',text,{catch:true});
     function insert(x=200,side='both',again=false,second=false) {
       const back=side==='back';
@@ -90,13 +80,13 @@
         {x:x-61,y:back?119:126,through:[x],target:x,focus:side});
     }
     function lift(x=200) {
-      const loops=[loop(x),...state.loops];
+      const loops=[loop(x,144,'pickup'),...state.loops];
       add('lift','Pull up a loop',`Draw the caught yarn back through the opening. You now have ${loops.length} loops on the hook.`,
         {x:x-60,y:77,loops,catch:false,through:[]});
     }
     function finish(count,base=200,top=109,center=base,links=1,desc,spread=false) {
       add('finish',`Pull through ${count===2?'both':'all three'} loops`,desc||'Turn the hook tip down a little and pull the yarn through. One loop stays on your hook.',
-        {x:center-48,y:top-46,loops:[loop(center,top)],posts:state.posts.concat([{x:center,base,top,links,spread}]),through:[],catch:false,focus:''});
+        {x:center-48,y:top-46,loops:[loop(center,top,'done')],posts:state.posts.concat([{x:center,base,top,links,spread}]),through:[],catch:false,focus:''});
     }
     if(key==='slipknot'||key==='magic'){
       (key==='magic'?[
@@ -117,16 +107,16 @@
       add('show','Start with one loop','Begin with a slip knot or the loop already on your hook. Hold the yarn gently so it can slide.');
       catchYarn('Pass the hook under the yarn leading to the ball. Rotate the hook to catch the strand.');
       add('finish','Draw through once','Pull the caught strand through the loop. The new V below your hook is one chain. The loop on the hook does not count.',
-        {x:146,y:48,loops:[loop(200,96)],chain:1,catch:false});
+        {x:146,y:48,loops:[loop(200,96,'done')],chain:1,catch:false});
     } else if(key==='dec') {
       state.focus='front';
       add('insert','Pick up the front loop','Find the closer strand of the next V. Slide the hook under just that strand. Do not yarn over yet.',
         {x:142,y:123,through:[200]});
-      add('insert','Pick up the next front loop','Keep the first strand on the hook. Scoop up the near strand of the following V too. Three loops now sit on the hook.',
+      add('insert','Pick up the next front loop','Keep the first green strand on the hook. Scoop up the next near strand. Two green strands and one pink loop are now on your hook.',
         {x:81,y:123,through:[200,140],target:140});
       catchYarn('Catch the working yarn while keeping both front strands on the hook.');
       add('lift','Draw through the two front loops','Pull through the two green strands only. Leave two pink loops on the hook.',
-        {x:117,y:73,through:[],loops:[loop(156),...state.loops],catch:false,focus:''});
+        {x:117,y:73,through:[],loops:[loop(156,144,'pickup'),...state.loops],catch:false,focus:''});
       catchYarn();
       finish(2,170,107,170,1,'Pull through the two remaining loops. Two neighboring stitches now share a single top.',true);
     } else if(key==='sc2tog') {
@@ -142,19 +132,19 @@
       const half=key.startsWith('hdc'), tall=key==='dc'||key==='tr',back=key.endsWith('blo');
       state.focus=back?'back':'both';
       if(half||tall) add('wrap','Yarn over','With one loop on the hook, wrap the working yarn over the shaft from back to front.',
-        {x:136,loops:[loop(242),...state.loops]});
+        {x:136,loops:[loop(242,0,'wrap'),...state.loops]});
       if(key==='tr') add('wrap','Yarn over again','Wrap a second time in the same direction. Keep both wraps and the original loop on the hook.',
-        {x:106,loops:[loop(219),...state.loops]});
+        {x:106,loops:[loop(219,0,'wrap'),...state.loops]});
       insert(200,state.focus);catchYarn();
       if(key==='slst'){
         add('finish','Pull straight through','In one motion, draw the yarn through the stitch and the loop on your hook. Keep the join loose enough to work into.',
-          {x:155,y:82,loops:[loop(200,131)],posts:[{x:200,top:131,base:200,links:0}],through:[],catch:false,focus:''});
+          {x:155,y:82,loops:[loop(200,131,'done')],posts:[{x:200,top:131,base:200,links:0}],through:[],catch:false,focus:''});
       } else {
         lift();catchYarn();
         if(tall){
           const rounds=key==='tr'?2:1;
           for(let i=1;i<=rounds;i++) {
-            const loops=[loop(200,144-i*21),...state.loops.slice(2)];
+            const loops=[loop(200,144-i*21,'partial'),...state.loops.slice(2)];
             add('finish','Pull through two',`Draw the strand through just the two loops nearest the tip. Leave ${loops.length} loops on your hook.`,
               {x:137+i*6,y:74-i*14,loops,catch:false,partial:i,focus:''});
             catchYarn();
@@ -167,185 +157,473 @@
     }
     return steps;
   };
-  // Loops have persistent IDs. A pull brings a new loop through the existing
-  // ones. Split the back and front portions so the shaft passes between them.
-  function arms(x,y,ax,ay,col=rose,w=10) {
-    return [
-      yarn(`M${ax+6} ${ay} Q${x+17} ${(y+ay)/2} ${x+7} ${y-9} Q${x+2} ${y-15} ${x-2} ${y-10}`,col,w),
-      yarn(`M${x+4} ${y-11} C${x-4} ${y-14} ${x-7} ${y-4} ${x-5} ${y+10} Q${x-4} ${(y+ay)/2} ${ax-6} ${ay}`,col,w)
-    ];
-  }
+  // A continuous strand runs from the ball to the short end. The colours
+  // distinguish the working section, the adjustable circle and its free end.
   function ring(step,t,uid,magic) {
     const n=step.state.stage;
-    const q=n? n-1+t : 0;
-    const reach=clamp(q), rise=clamp(q-1), fasten=clamp(q-2);
-    const close=magic?clamp(q-4):fasten;
-    const x=198, rad=mix(46-10*clamp(q-3),magic?7:3,close), y=magic?133-7*clamp(q-3)-18*close:139-close*53;
-    const hX=mix(293,130,reach)+23*rise, hY=119-rise*62-(magic?fasten*20:0);
-    const tx=x-rad*.48, top=y-rad;
-    const pull=magic && n>=4;
-    const u=magic?clamp(q-3):0;
-    let s='';
-    // The tail crosses over a single working strand.
-    s+=yarn(`M${tx-7} ${top+1} C${x+rad} ${y-rad*1.7} ${x+rad*1.65} ${y+rad} ${x} ${y+rad} C${x-rad*1.5} ${y+rad} ${x-rad} ${top-2} ${x+rad*.29} ${top+4} Q${x+rad*.4} ${top+10} ${x+rad*.7} ${y-rad*.55}`,mint);
-    const tX=x+rad*.7, tY=y-rad*.55;
-    const cross=n===0?1-t:0;
-    const tail=yarn(`M${tX} ${tY} Q${x-6+70*cross} ${top-5-14*cross} ${tx-11+146*cross} ${top+6-25*cross} S${111-48*close+211*cross} ${123+36*close-73*cross} ${68-47*close+300*cross} ${137+29*close-65*cross}`,green);
-
-    // Form a securing chain around the actual ring, without a foundation row.
-    if(magic&&n===3){
-      const stages=create('ch');
-      stages[0].state.loops[0].y=87;
-      stages[2].state.loops[0].y=65;
-      const take=t<.4;
-      return s+tail+scene(stages[take?1:2],take?t/.4:(t-.4)/.6,uid,'ch','secure');
-    }
-    const ax=mix(hX+27,200,rise), ay=115-58*rise-(magic?fasten*20:0);
-    const [back,front]=arms(ax,ay,x,top,rose);
-    s+=fade(ease((reach-.55)/.45),back);
-    s+=yarn(`M-5 35 C42 19 114 51 ${mix(tx-7,ax,ease((reach-.55)/.45))} ${mix(top+1,ay-10,ease((reach-.55)/.45))}`);
-    s+=fade(1-reach,tail);
-    s+=fade(ease(reach*3),group(hX,hY,hook(0,0,uid),`rotate(${-8*(reach-rise)})`));
-    s+=fade(ease((reach-.55)/.45),front)+fade(reach,tail);
-    if (magic && fasten>0) s+=fade(fasten,group(x,70,yarn('M-9 -9 Q-19 5 0 16 Q20 5 9 -9',rose,9)));
-    if (!magic && close>0) s+=fade(close,group(x,top,yarn('M-10 2 Q-10 -8 2 -3 Q11 2 7 9',dark,9)));
-    if (q<1.3) s+=fade(1-clamp(q-.3),arrow(tx,top-11));
-    if(pull){
+    const span=(lo,hi)=>ease((t-lo)/(hi-lo));
+    const band=(name,s)=>'<g data-yarn="'+name+'">'+s+'</g>';
+    const tool=(x,y,angle=0)=>band('hook',group(x,y,hook(0,0,uid),'rotate('+angle+')'));
+    const cord=(name,d,color=rose,w=9)=>band(name,yarn(d,color,w));
+    const feed=(x,y)=>cord('feed',`M-10 34 C47 16 ${x-62} ${y-21} ${x} ${y}`);
+    // The summary looks down at the round after the magnified first sc.
+    // Only the adjustable core shrinks. All six V tops remain on the outside.
+    if(magic && n>=4){
+      const close=n===5?t:0,r=mix(37,4,close),cx=198,cy=127;
+      const top=r+29,base=cy-top,hy=base-33,hx=cx-53;
+      const radius=r+10;
+      const endX=mix(86,22,close),endY=mix(112,141,close);
+      const circle=R=>`M0 ${-R} A${R} ${R} 0 1 1 0 ${R} A${R} ${R} 0 1 1 0 ${-R}`;
+      let behind='',front='';
+      const crown=top*Math.sqrt(3)/2;
+      const focus=n===4?Math.min(5,Math.floor(6*t)):5;
       for(let i=0;i<6;i++){
-        const rad2=rad+6+8*close;
-        const a=(i*Math.PI/3-.09)*180/Math.PI;
-        const st=yarn('M-8 8 Q-16 -5 -8 -15 M8 8 Q17 -6 7 -16',dark,9)+v(0,-15,rose,'both',.53);
-        s+=fade(1+u*5-i,group(x,y,group(0,-rad2,st),`rotate(${-a})`));
+        const rotate='rotate('+((i+1)*60)+')';
+        const root=-r+Math.min(7,r);
+        const w=mix(9,3.5,close);
+        const shade=i===focus?dark:rose;
+        const back=cord('under-core',`M-10 ${-top} Q-20 ${root-4} ${-w} ${root} Q0 ${root+3} ${w} ${root} Q20 ${root-4} 10 ${-top}`,dark,8);
+        const wrap=cord('over-core',`M${-w} ${root} Q-19 ${-r-8} -9 ${-top} M${w} ${root} Q17 ${-r-10} 10 ${-top}`,shade,8);
+        const cap=cord('stitch-top',`M${-top/2} ${-crown} Q0 ${-top-21} ${top/2} ${-crown} Q0 ${-top+7} ${-top/2} ${-crown}`,shade,8);
+        behind+=group(0,0,back,rotate);
+        front+=group(0,0,wrap+cap,rotate);
       }
-      if(q>4) s+=arrow(62-40*close,118+29*close,67);
+      const core=cord('core',circle(r),mint,8);
+      const tail=cord('tail',circle(radius)+` Q-67 ${-radius} ${endX-cx} ${endY-cy}`,green,8);
+      const round=group(cx,cy,behind+core+tail+front);
+      const rear=cord('live-back',`M${cx-5} ${base} Q${cx-13} ${hy-12} ${cx} ${hy-12}`);
+      const near=cord('live-front',`M${cx} ${hy-12} Q${cx+13} ${hy-12} ${cx+5} ${base}`);
+      return round+feed(cx-5,base)+rear+tool(hx,hy)+near+
+        (n===5?arrow(endX+9,endY-17,70):'');
     }
-    return s;
+    const cross=n===0?t:1;
+    const reach=n===1?t:n>1?1:0;
+    const pull=n===2?t:n>2?1:0;
+    const tighten=!magic&&n===3?t:0;
+    const scale=mix(1,.12,tighten);
+    const center=mix(194,198,tighten),cy=mix(137,78,tighten);
+    // A right shoulder, upper arc and left shoulder share explicit end
+    // points. Keep the shoulder in front of the working strand at the X.
+    const pt=(x,y)=>[center+(x-194)*scale,cy+(y-137)*scale];
+    const point=(x,y)=>pt(x,y).join(' ');
+    const entry=point(209,92), shoulder=point(249,110);
+    const rim=cord('rim',`M${entry} C${point(201,111)} ${point(139,87)} ${point(131,132)}`,mint);
+    const base=cord('circle',`M${point(131,132)} C${point(116,212)} ${point(259,215)} ${point(257,138)} Q${point(257,122)} ${shoulder}`,mint);
+    const endX=mix(353,63,cross)-38*tighten,endY=mix(83,138,cross)+31*tighten;
+    const bend=mix(318,159,cross)-11*tighten;
+    const tail=cord('tail',`M${shoulder} C${point(215+75*(1-cross),61)} ${bend} ${mix(32,50,cross)-29*Math.sin(cross*Math.PI)} ${endX} ${endY}`,green);
+    const pinch=n===0&&t>.76?arrow(178,63):'';
+    const seat=pt(186,99);
+    const oldX=198;
+    // Stage 3 of a magic ring makes one securing chain. Keep the old
+    // loop visible while the new bight passes through it and onto the shaft.
+    if(magic&&n===3){
+      const catchYarn=span(0,.31),pass=span(.31,.74),settle=span(.74,1);
+      const hx=145-12*catchYarn+83*pass-71*settle,hy=49+5*catchYarn-8*pass-7*settle;
+      const down=span(.58,.83);
+      const bridgeY=hy-12+down*(64-hy+12);
+      const leadX=mix(seat[0],oldX-8,catchYarn);
+      const leadY=mix(seat[1],bridgeY+3,catchYarn);
+      const nearTipX=mix(leadX,hx+19,catchYarn);
+      const tipX=mix(nearTipX,oldX,settle),tipY=mix(mix(leadY,hy+5,catchYarn),hy-12,settle);
+      const footX=mix(tipX,188,settle),footY=mix(tipY,68,settle);
+      const strand=feed(footX,footY);
+      const hookLeg=cord('live-back',`M${footX} ${footY} Q${mix(tipX,183,settle)} ${tipY} ${tipX} ${tipY}`);
+      const hooked=cord('live-front',`M${tipX} ${tipY} Q${mix(tipX+5,212,settle)} ${tipY+6} ${mix(leadX,206,settle)} ${leadY}`);
+      const oldBack=cord('old-back',`M${leadX} ${leadY} Q${oldX-14} ${bridgeY} ${oldX} ${bridgeY}`,dark);
+      const oldFront=cord('old-front',`M${oldX} ${bridgeY} Q${oldX+14} ${bridgeY} ${entry}`,rose);
+      // Trace the strand all the way from the moving bight back into the first loop.
+      const oldBase=cord('chain-base',`M${mix(leadX,206,settle)} ${leadY} Q${seat[0]+17*catchYarn} ${seat[1]} ${seat.join(' ')} Q${mix(seat[0],176,catchYarn)} ${mix(seat[1],bridgeY+9,catchYarn)} ${leadX} ${leadY}`,dark);
+      return base+rim+tail+strand+hookLeg+oldBase+oldBack+tool(hx,hy)+hooked+oldFront;
+    }
+    const approach=ease(reach/.47),inside=ease((reach-.47)/.53);
+    const emerge=ease(pull/.47),raise=ease((pull-.47)/.53);
+    const hx=412-208*approach-86*inside+69*emerge-42*raise;
+    const hy=117+20*approach-81*inside+80*emerge-87*raise;
+    const angle=-6*approach+30*inside-24*emerge;
+    const rad=angle*Math.PI/180;
+    const notchX=hx+19*Math.cos(rad)-5*Math.sin(rad);
+    const notchY=hy+19*Math.sin(rad)+5*Math.cos(rad);
+    const bendX=mix(notchX,oldX,raise),bendY=mix(notchY,hy-12,raise);
+    // Put the head through the empty center. The upper rim is in front
+    // only while the tip is actually on the far side of the circle.
+    const behind=inside>.08 && emerge<.93;
+    const shaft=tool(hx,hy,angle);
+    const body=base+(behind?'':rim);
+    const top=behind?rim+tail:'';
+    const [ax,ay]=seat;
+    const lock=n===3?arrow(endX+7,endY-30,65):pinch;
+    if(n<2){
+      const grip=ease((inside-.74)/.26);
+      const x=mix(133,notchX,grip),y=mix(68,notchY,grip);
+      const work=feed(x,y);
+      const leg=cord('caught',`M${x} ${y} Q216 79 ${entry}`);
+      return body+work+shaft+leg+(behind?top:tail)+lock;
+    }
+    // Two faces of the same bight ride opposite sides of the shaft.
+    // The leg in front stays connected to the ring throughout the lift.
+    const drag=ease(emerge*.94+raise*.06);
+    const anchorX=mix(bendX,ax,drag),anchorY=mix(bendY,ay,drag);
+    const work=feed(anchorX,anchorY);
+    const rear=cord('live-back',`M${anchorX} ${anchorY} Q${bendX-14*raise} ${bendY} ${bendX} ${bendY}`);
+    const near=cord('live-front',`M${bendX} ${bendY} Q${mix(216,bendX+14,drag)} ${mix(79,bendY,drag)} ${entry}`);
+    const snug=ease((tighten-.65)/.35);
+    const knot=snug>0?cord('collar',`M${point(198,189)} Q${point(198-snug*42,189-snug*88)} ${point(198+snug*38,189-snug*64)}`,mint,8):'';
+    return body+work+(behind?'':tail)+rear+shaft+near+top+knot+lock;
   }
-  // Coordinates describe a right hand. Mirror only the completed scene.
-  function scene(step,t,uid,key,context='row') {
-    if(step.type==='ring') return ring(step,t,uid,key==='magic');
+
+  // Side view. The hook travels left from the worked side. Screen y increases
+  // toward the near edge of a stitch. A wrap has no attachment to the fabric.
+  const point=(x,y)=>[x,y], lerpPt=(a,b,u)=>a.map((v,i)=>mix(v,b[i],u));
+  const pt=a=>`${a[0]} ${a[1]}`;
+  function shaftTool(p,roll,uid){
+    // Roll the lip around the long axis. Keep a solid neck between tip and shaft.
+    const h=5-10*roll;
+    const head=`M1 0 Q3 -8 10 -9 Q15 -9 16 ${-5+h} Q19 ${-4+h} 27 ${-4+h*.54}
+      Q36 -7 49 -7 H216 V7 H49 Q35 7 27 ${4+h*.54} Q18 ${4+h} 16 ${5+h}
+      C13 13 0 10 1 0Z`;
+    const image=`<path d="${head}" fill="url(#${uid}s)" stroke="#75646a" stroke-width="1.5"/>
+      <path d="M4 -2 Q8 -7 12 -6 M34 -3.5 H198" stroke="#fff" stroke-width="2.1" opacity=".85"/>
+      <path d="M194 -7 Q200 -14 213 -14 H405 V14 H213 Q201 14 194 7Z" fill="url(#${uid}h)" stroke="#9e6c49" stroke-width="1.5"/>
+      <path d="M215 -9H390 M224 5H353" stroke="#fff4d9" stroke-width="2" opacity=".55"/>
+      <rect x="194" y="-10" width="10" height="20" rx="3" fill="url(#${uid}s)" stroke="#80694c" stroke-width="1.3"/>`;
+    return group(p[0],p[1],image,`rotate(${p[2]})`);
+  }
+  // Geometry shared by the last frame of a move and the first frame of the next.
+
+  function foundationSite(opts){
+    if(opts.chain)return [200,124];
+    if(opts.ring)return [258,opts.key==='slst'?138:114];
+    if(opts.space)return [268,111];
+    if(opts.key==='slst')return [260,129];
+    const level=opts.tall?(opts.key==='tr'?81:91):opts.key.startsWith('hdc')?100:109;
+    return [260,level];
+  }
+  // Give the incoming loop an actual root. A starting chain is kept separate
+  // from the raised loop being demonstrated, even when the two cross.
+  function priorYarn(opts,step,m){
+    const [x,y]=foundationSite(opts),a=step.prev,b=step.state;
+    const quiet=['#a05b6a','#e59eaa','#ffdbdf'];
+    if(opts.chain)return '';
+    if(opts.key==='slst')return yarn(`M${x+14} ${y+8} Q${x-12} ${y-10} ${x-6} ${y+10} Q${x} ${y+19} ${x+13} ${y+5}`,quiet,8);
+    const atStart=opts.ring||opts.foundation||opts.space;
+    let art=atStart?yarn(`M${x-6} ${y} Q${x-16} ${y+15} ${x} 146 Q${x+17} ${y+15} ${x+6} ${y} Q${x} ${y-6} ${x-6} ${y}`,quiet,8):
+      yarn(`M${x-8} 152 Q${x-23} ${y+28} ${x-11} ${y} M${x+8} 152 Q${x+20} ${y+18} ${x+12} ${y}`,quiet,9)+
+      yarn(`M${x-14} ${y+26} Q${x} ${y+22} ${x+13} ${y+11}`,quiet,8)+v(x,y,quiet,'both',.75);
+    for(let i=0;i<b.posts.length;i++){
+      const dest=b.posts[i],old=b.posts[i-1];
+      const origin=old?[old.x-13,old.top]:[x-(atStart?3:14),y];
+      const amount=a.posts[i]?1:ease((m.travel-.5)/.5);
+      const tail=lerpPt(origin,[dest.x+11,dest.top+1],amount);
+      if(amount)art+=yarn(`M${pt(origin)} Q${mix(origin[0],tail[0],.5)} ${mix(origin[1],tail[1],.5)+6} ${pt(tail)}`,dark,8);
+    }
+    return art;
+  }
+  function stitchPose(s,opts){
+    if(s.through.length){
+      const x=s.target;
+      if(opts.ring||opts.space)return [x-79,107,14];
+      if(s.focus==='front')return [x-61,146,0];
+      if(s.focus==='back'||opts.foundation)return [x-65,106,10];
+      return [x-67,111,14];
+    }
+    if(opts.chain)return [146,s.chain?48:80,-4];
+    if(s.loops[0].kind==='start')return [195,69,-4];
+    if(s.loops[0].kind==='wrap')return [195-(s.loops.length-1)*31,69,-4];
+    if(s.loops[0].kind==='pickup'){
+      const left=s.target===140;
+      return [left?(opts.key==='dec'?104:88):140,opts.tall?60:73,-4];
+    }
+    return [s.loops[0].x-52,Math.max(34,s.loops[0].y-50),-3];
+  }
+  function stitchMotion(step,t,opts){
     const {prev:a,state:b,type}=step;
-    const insert=type==='insert', grab=type==='catch', wrap=type==='wrap';
-    const finish=type==='finish', lift=type==='lift', pull=finish||lift, chain=key==='ch';
-    const ringBase=context==='ring', space=context==='space',foundation=context==='chain';
-    const side=b.focus||a.focus||'both';
-    const phase=(start,end)=>ease((t-start)/(end-start));
-    const pose=s=>{
-      if(context==='secure')return s.chain?[153,37,0]:[153,57,0];
-      if(s.through.length&&ringBase)return [s.target-78,114,15];
-      if(s.through.length) return [s.target-(space?88:71), s.focus==='back'?138:152,-10];
-      if(!s.posts.length&&!s.partial&&s.loops.length===1&&!chain) return [201,72,-5];
-      return [s.x,s.y+4,-3];
-    };
-    const [x0,y0,r0]=pose(a),[x1,y1,r1]=pose(b);
-    const slot=(s,j)=>s.through.length?s.target+46+60*(s.through.length-1)+j*24:pose(s)[0]+51+j*27;
+    const start=stitchPose(a,opts),end=stitchPose(b,opts);
+    const insert=type==='insert',pull=type==='lift'||type==='finish';
+    const phase=(u,v)=>ease((t-u)/(v-u));
+    const seat=(s,i)=>s.through.length?Math.max(...s.through)+43+i*25:
+      stitchPose(s,opts)[0]+52+i*31;
     const gone=a.loops.filter(l=>!b.loops.includes(l));
-    let x=mix(x0,x1,t),y=mix(y0,y1,t),angle=mix(r0,r1,t);
-    const down=phase(0,.44),through=phase(.36,1),draw=phase(.04,.68),reset=phase(.67,1);
-    if(insert) {
-      // Approach from the worked side. First come down to the opening,
-      // then move through it toward the yarn held behind the fabric.
-      x=mix(mix(x0,b.target+8,down),x1,through);
-      y=mix(mix(y0,b.focus==='back'?144:166,down),y1,through);
-      angle=mix(mix(r0,-22,down),r1,through);
+    const last=pull?(gone.length?seat(a,gone.length-1):Math.max(...a.through)):0;
+    let p=lerpPt(start,end,t),travel=0;
+    const lift=phase(.52,.83),settle=phase(.69,1);
+    if(insert){
+      const isBack=b.focus==='back'||opts.foundation;
+      const held=a.through.length>0;
+      const enter=[b.target+(held?3:7),isBack?143:opts.ring||opts.space?172:168,held?-13:-18];
+      p=lerpPt(lerpPt(start,enter,phase(0,.39)),end,phase(.36,1));
+    }else if(type==='catch'||type==='wrap'){
+      const sw=Math.sin(Math.PI*t);
+      // Rock into the strand, then turn the groove back toward the viewer.
+      p[0]-=(a.through.length?6:12)*sw;
+      p[1]+=sw*(a.through.length?5:14);
+      p[2]-=sw*(a.through.length?3:10);
+    }else if(pull){
+      travel=phase(.03,.70);
+      const peak=last+11;
+      const exit=a.through.length?(a.focus==='back'||opts.foundation?143:169):start[1]+3;
+      const height=a.through.length?phase(.10,.64):travel;
+      p=[mix(mix(start[0],peak,travel),end[0],settle),
+         mix(mix(start[1],exit,height),end[1],lift),
+         mix(mix(start[2],a.through.length?-12:-3,height),end[2],lift)];
     }
-    if(grab||wrap){
-      x-=9*Math.sin(Math.PI*t);
-      y+=11*Math.sin(Math.PI*t);
-      angle-=(ringBase&&a.through.length?3:9)*Math.sin(Math.PI*t);
+    const sweep=pull?mix(start[0],last+11,travel):p[0];
+    const shaft=x=>p[1]+(x-p[0])*Math.tan(p[2]*Math.PI/180);
+    const roll=type==='catch'?phase(.04,.8):type==='wrap'?Math.sin(Math.PI*t):pull?1-phase(.02,.34):0;
+    const seats=[];
+    for(const l of a.loops){
+      const old=a.loops.indexOf(l),j=b.loops.indexOf(l),cx=seat(a,old);
+      if(j<0){
+        // The notch, head and then lip pass through each loop in that order.
+        const off=ease((sweep-cx+9)/20);
+        seats.push({l,x:cx,y:shaft(cx),off,old});
+      }else{
+        const u=pull?settle:t;
+        const spacing=40+mix(old,j,u)*27;
+        const x=Math.max(p[0]+spacing,mix(cx,seat(b,j),u));
+        seats.push({l,x,y:shaft(x),old,off:0});
+      }
     }
-    if(pull){
-      // Travel beyond the final loop being removed, then return to a
-      // neutral grip. A lift only passes through the opening below.
-      const last=finish?slot(a,gone.length-1):Math.max(...a.through);
-      x=mix(mix(x0,last+12,draw),x1,reset);
-      y=mix(mix(y0,y0+(a.through.length?(ringBase?51:9):1),draw),y1,phase(.57,1));
-      angle=mix(mix(r0,-5,draw),r1,reset);
+    // There is always a single path from the working yarn to the last stitch.
+    // A new winding sits in the groove until it can slide onto the wider shaft.
+    if(type==='catch'||type==='wrap'||pull){
+      const wound=type==='catch'||type==='wrap'?phase(.07,.73):1;
+      const slide=type==='wrap'?phase(.52,1):pull?settle:0;
+      const x=p[0]+mix(20,52,slide);
+      const l=b.catch?{kind:'hook',id:-1}:b.loops[0];
+      seats.unshift({l,x,y:shaft(x),off:0,wound,slide,lead:true,old:-1});
     }
-    const shaft=px=>y+(px-x)*Math.tan(angle*Math.PI/180);
-    const sweepX=pull?mix(x0,(finish?slot(a,gone.length-1):Math.max(...a.through))+12,draw):x;
-    const touching=cx=>{
-      if(a.through.includes(cx)&&b.through.includes(cx))return 1;
-      if(b.through.includes(cx))return through;
-      if(a.through.includes(cx))return 1-ease((sweepX-cx+25)/34);
+    return {p,shaft,roll,seats,sweep,settle,phase,travel,insert,pull,seat};
+  }
+  // Two anchored curves form a stitch V. Raise the captured bar only over
+  // the part of the hook inside it. No translucent overlays swap depth.
+  function stitchGround(step,m,opts){
+    const {prev:a,state:b}=step;
+    const {p,shaft,insert,sweep,phase,pull}=m;
+    let under='',cover='',ridge='',hint='';
+    const contacts=[];
+    const gather=opts.key==='dec'?(step.type==='lift'?phase(.55,.96):a.loops.some(l=>l.kind==='pickup'||l.kind==='done')?1:0):0;
+    const side=opts.foundation?'back':a.focus||b.focus||'both';
+    const contact=x=>{
+      const inA=a.through.includes(x),inB=b.through.includes(x);
+      if(inA&&inB)return 1;
+      if(inB)return phase(.4,.85);
+      if(inA)return 1-ease((sweep-x+18)/30);
       return 0;
     };
-    let base='',over='',back='',front='';
-    const pick=touching(200);
-    if(context==='secure'){
-      if(b.chain)base+=fade(phase(.34,.66),group(198,70,yarn('M-9 -9 Q-19 5 0 16 Q20 5 9 -9',rose,9)));
-    } else if(chain) {
-      for(let j=0;j<3;j++)base+=group(200,136+28*j,yarn('M-9 -17 Q-19 1 0 15 Q20 2 9 -17',mint,11));
-      if(b.chain)base+=fade(phase(.34,.63),group(200,107,yarn('M-9 -11 Q-19 5 0 22 Q20 5 9 -11',rose,11)));
-    } else if(ringBase) {
-      base+=yarn('M110 164 C105 207 292 207 290 164',mint,10);
-      const arc=yarn('M110 164 C119 117 281 117 290 164',mint,10)
-        +yarn('M56 184 C92 176 117 136 193 139 Q262 141 285 161',green,9);
-      base+=arc; over+=fade(pick,arc);
-    } else if(space){
-      base+=yarn('M110 180 Q200 210 290 180',pale,10);
-      for(const cx of [80,133,267,320])base+=legs(cx,144,pale)+v(cx,144,mint);
-      const bridge=group(175,136,v(0,0,green,'both',.84),'rotate(-13)')+
-        group(225,131,v(0,0,green,'both',.84),'rotate(13)');
-      base+=bridge;over+=fade(pick,bridge);
-    } else {
-      if(!foundation)base+=fabric;
-      for(const cx of [80,140,200,260,320]){
-        const contact=touching(cx);
-        const selected=b.target===cx||contact>0;
-        if(!selected) {base+=v(cx,144,mint);continue;}
-        const mode=foundation?'back':side;
-        if(mode!=='both')base+=v(cx,144,mint,mode==='front'?'back':'front');
-        const target=v(cx,144,green,mode,1,contact*(mode==='front'?53:mode==='back'?15:18));
-        base+=target;over+=fade(contact,target);
+    const covers=x=>(a.through.includes(x)||b.through.includes(x))&&
+      (a.through.includes(x)&&b.through.includes(x)||insert&&phase(.36,1)>0&&p[0]<x+6||pull&&sweep<x+10);
+    if(opts.chain){
+      for(let j=0;j<3;j++)under+=group(200,136+28*j,yarn('M-10 -16 Q-18 -1 0 15 Q21 0 10 -16',mint,10));
+    }else if(opts.ring||opts.space){
+      let arch='';
+      if(opts.ring){
+        under+=yarn('M107 166 C109 208 288 208 293 165',mint);
+        arch=yarn('M107 166 C112 110 280 110 293 165',mint)+yarn('M51 184 C97 177 120 134 193 137 Q263 138 291 166',green,9);
+      }else{
+        under+=yarn('M91 177 Q197 211 313 177',pale);
+        for(const cx of [80,132,268,320])under+=legs(cx,144,pale)+v(cx,144,mint);
+        arch=group(174,134,v(0,0,green,'both',.87),'rotate(-17)')+group(226,130,v(0,0,green,'both',.87),'rotate(17)');
+      }
+      if(covers(200)){cover+=arch;contacts.push([200,opts.ring?'ring':'space'])}
+      else under+=arch;
+    }else{
+      if(!opts.foundation)under+=fabric;
+      for(const x of [80,140,200,260,320]){
+        const c=contact(x);
+        const marked=x===b.target||a.through.includes(x)||b.through.includes(x)||opts.key==='dec'&&gather>0&&x===200;
+        for(const which of ['back','front']){
+          const near=which==='front',selected=side==='both'||side===which;
+          const peak=near?157:(side==='front'?121:128);
+          const held=shaft(x)+(side==='both'?(near?3:-13):side==='front'?-4:-7);
+          const pinch=near&&[140,200].includes(x)?gather:0;
+          const crest=mix(mix(peak,Math.min(peak,held),selected?c:0),138,pinch);
+          const adjust=c*5*(near?1:-1)*(selected?1:0);
+          const vx=mix(x+adjust,x<170?161:179,pinch);
+          const arc=yarn(`M${x-30} 146 C${x-19} 143 ${vx-15} ${crest} ${vx} ${crest} S${x+20} 145 ${x+30} 146`,marked&&selected?green:mint,9);
+          if(selected&&covers(x)){cover+=arc;contacts.push([x,which])}
+          else if(near&&(marked&&!selected||pinch))ridge+=arc;
+          else under+=arc;
+        }
       }
     }
-    if(insert)over+=fade(1-through,arrow(b.target,111));
-    if(a.partial&&!a.posts.length||b.partial&&!b.posts.length){
-      for(let i=1;i<=Math.max(a.partial||0,b.partial||0);i++){
-        const shown=i<=(a.partial||0)?1:phase(.38,.63);
-        base+=fade(shown,group(200,144-(i-1)*21,yarn('M-12 -1L14 -19',rose)));
+    if(insert)hint+=fade((1-phase(.05,.52)),arrow(b.target,side==='front'?134:106));
+    under+=priorYarn(opts,step,m);
+    return {under,cover,ridge,hint,contacts};
+  }
+
+  // A completed stitch has a top V and one or more distinct insertion points.
+  // Keep the two bases of a traditional decrease separate. The invisible
+  // decrease instead has one stem around a pair of gathered near strands.
+  function stitchBody(step,m,opts){
+    const {prev:a,state:b}=step;
+    let body='',edge='';
+    const progress=step.type==='finish'?ease((m.travel-.43)/.57):0;
+    const gathered=opts.key==='dec';
+    if(opts.chain){
+      if(b.chain&&progress){
+        const h=31*progress;
+        body+=yarn(`M191 127 Q${180+6*progress} ${126-h/2} 200 ${127-h} Q${222-6*progress} ${126-h/2} 209 127`,dark,9);
       }
+      return {body,edge,gathered};
     }
-    b.posts.forEach(({x:cx,top,base:from,links,spread},i)=>{
-      base+=fade(i<a.posts.length?1:phase(.37,.65),post(cx,top,from,145-top,links,spread));
-    });
-    // Reuse the steel shaft and handle. The bowl turns up to capture
-    // the strand, then turns down to lead it safely through the loops.
-    const roll=grab?phase(.04,.77):wrap?Math.sin(Math.PI*t):pull?1-phase(.04,.47):b.catch?1:0;
-    const bowl=1-2*roll;
-    const tool=hook(0,0,uid).replace(/M 3 -1 C [^"]+Z/,
-      `M3 -5 Q10 -13 15 -7 Q18 ${-7+roll*12} 24 ${-7+roll*9} Q32 -7 48 -7 L185 -7 L185 7 L50 7 Q32 7 24 ${-2+roll*9} Q18 ${-5+roll*12} 15 7 Q10 13 3 6 Q-2 0 3 -5Z`)
-      .replace('M7 .5 Q 14 -5 24 -4 L174 -4','M31 -4 L174 -4');
-    const position=[];
-    for(let j=b.loops.length-1;j>=0;j--){
-      const l=b.loops[j],i=a.loops.indexOf(l),born=i<0;
-      const px=born?x+mix(18,51,pull?reset:phase(.46,1)):
-        Math.max(x+36+(born?0:j*24),mix(slot(a,i),slot(b,j),pull?reset:t));
-      const py=shaft(px);
-      const visible=born?(pull?phase(.48,.73):phase(.29,.76)):1;
-      const [p,q]=arms(px,py,l.x,l.y,j===0?rose:dark,10);
-      back+=fade(visible,p);front+=fade(visible,q);
-      position[j]=[px,py];
+    if(opts.key==='slst'){
+      if(progress>0){
+        const [start,level]=foundationSite(opts);
+        const x=mix(start,200,progress);
+        body+=yarn(`M${start} ${level} Q${x+16} ${level-18*progress} ${x} 133 Q${x+18} 148 ${start} ${level+6}`,dark,9);
+      }
+      return {body,edge,gathered};
     }
-    for(let j=0;j<gone.length;j++){
-      const l=gone[j],cx=slot(a,j),u=ease((sweepX-cx+17)/28);
-      const px=mix(cx,b.loops[0].x,u),py=mix(shaft(cx),b.loops[0].y,u);
-      const [p,q]=arms(px,py,l.x,l.y,dark);
-      back+=fade(1-u*u,p);
-      front+=fade(1-u*u,q);
+    function column(cx,top,feet,count,cap,scale=1){
+      if(scale<=0)return '';
+      const base=opts.side==='back'||opts.foundation?142:opts.ring||opts.space?146:opts.key==='dec'?139:153;
+      top=mix(base,top,scale);
+      let image='';
+      for(const foot of feet){
+        const tip=mix(foot,cx,scale);
+        const width=feet.length===2?7:12;
+        image+=yarn(`M${foot-7} ${base} Q${mix(foot,tip,.55)-16} ${mix(top,base,.5)} ${tip-width} ${top}
+          Q${tip} ${top-7} ${tip+width} ${top} Q${mix(foot,tip,.55)+16} ${mix(top,base,.53)} ${foot+7} ${base}`,dark,9);
+      }
+      for(let j=0;j<count;j++){
+        const y=mix(base,top,(j+.57)/(count+.25));
+        const mid=mix(feet.reduce((v,n)=>v+n,0)/feet.length,cx,(j+1)/(count+1));
+        image+=yarn(`M${mid-13} ${y+6*scale} Q${mid+2} ${y+5*scale} ${mid+14} ${y-7*scale}`,rose,9);
+      }
+      if(cap)image+=v(cx,top,rose,'both',.76*scale);
+      return image;
     }
-    const [ax,ay]=position[0];
-    const caught=grab?phase(.08,.91):pull?1-phase(.6,.89):0;
-    const notch=x+18,neck=shaft(notch)+bowl*5;
-    const tx=mix(ax,notch,caught),ty=mix(ay-11,neck,caught);
-    back+=yarn(`M-8 34 C49 14 ${tx-55} ${ty-36} ${tx} ${ty}`);
-    if(caught>0) {
-      const endX=pull?mix(slot(a,0),b.loops[0].x,draw):ax;
-      const endY=pull?mix(shaft(slot(a,0))-10,b.loops[0].y,draw):ay-10;
-      front+=fade(Math.min(1,caught*3),yarn(`M${tx} ${ty} Q${tx-2} ${ty+25} ${endX} ${endY}`,rose,9));
+    if(b.partial&&!b.posts.length&&progress===1){
+      body+=column(200,b.loops[0].y,[200],b.partial,false);
+    }else if(!a.posts.length&&a.partial&&progress<1){
+      body+=column(200,mix(144-21*a.partial,b.loops[0].y,progress),[200],a.partial,false);
+    }else if(b.partial&&!a.partial&&!b.posts.length&&progress){
+      body+=column(200,b.loops[0].y,[200],b.partial,false,progress);
     }
-    return base+back+group(x,y,tool,`rotate(${angle})`)+front+over;
+    for(let j=0;j<b.posts.length;j++){
+      const p=b.posts[j],u=j<a.posts.length?1:progress;
+      const feet=opts.key==='sc2tog'?[140,200]:opts.key==='dec'?[170]:opts.key==='inc'?[j?192:208]:[p.base];
+      body+=column(p.x,p.top,feet,p.links,true,u);
+    }
+    return {body,edge,gathered};
+  }
+  // Follow the working strand from the ball to the last stitch. Each winding
+  // climbs behind the hook, turns over the top and crosses down the front.
+  // The short diagonal between two wraps goes underneath the shaft.
+  function winding(step,m,opts){
+    const {prev:a,state:b,type}=step;
+    const {seats,shaft,travel,phase,pull}=m;
+    const isFinish=type==='finish',catching=type==='catch'||type==='wrap';
+    let far='',near='',leading='';
+    const released=[];
+    const original=foundationSite(opts);
+    const work=point(-12,37);
+    const feed=(from,to,ball=false)=>ball?
+      `M${pt(from)} C50 19 ${to[0]-64} ${to[1]-30} ${pt(to)}`:
+      `M${pt(from)} C${from[0]+4} ${from[1]+7} ${to[0]-8} ${to[1]+6} ${pt(to)}`;
+    function gate(s){
+      const l=s.l;
+      if(l.kind==='start'||l.kind==='wrap'||l.kind==='hook')return null;
+      if(l.kind==='pickup'){
+        const y=opts.side==='back'||opts.foundation?141:opts.key==='dec'?140:opts.ring||opts.space?147:154;
+        return [opts.key==='dec'?170:opts.key==='inc'?(a.posts.length?192:208):l.x,y];
+      }
+      return [l.x,l.y];
+    }
+    const previous=seats.filter(s=>!s.lead);
+    const firstOff=previous[0]?.off||0;
+    const finishBase=gate(previous[0])||original;
+    const landing=gate(seats[0]);
+    const held=[];
+    for(const seat of seats){
+      const {l,x,y,off,lead}=seat;
+      let route=gate(seat);
+      const old=seat.old;
+      const hidden=isFinish&&!lead&&!b.loops.includes(l);
+      const onLip=lead?1-seat.slide:0;
+      const roll=onLip*m.roll;
+      const u=lead&&catching?seat.wound:1;
+      const wave=onLip*(1-2*roll);
+      const apex=[x-4,y-12+wave*6+onLip*6];
+      const low=[x+6,y+12+wave*3-onLip*4];
+      const inlet=[x-9,y+10-onLip*4];
+      // After the head has passed, the old crown slips down around the
+      // new bight. It is never removed before the lip clears its center.
+      if(hidden&&off){
+        released.push(old);
+        if(off===1)continue;
+      }
+      if(lead&&pull){
+        const k=type==='lift'?phase(.47,.80):firstOff;
+        // As the first loop clears the head, its two legs tighten into the
+        // emerging post. Transfer the throat to it before the next release.
+        if(type==='finish'&&route){
+          const foot=opts.key==='slst'?[200,144]:finishBase;
+          const top=lerpPt(foot,route,ease((travel-.43)/.57));
+          route=k?lerpPt(low,top,k):null;
+        }else route=k&&route?lerpPt(low,route,k):null;
+      }
+      if(lead&&catching&&u===0)continue;
+      held.push({l,x,y,apex,low,inlet,route,off,hidden,lead,u,onLip,old});
+    }
+    let from=work,ball=true;
+    for(let j=0;j<held.length;j++){
+      const s=held[j],{u,lead,onLip,route,x,y,hidden,off}=s;
+      const lit=j===0||s.l.kind==='wrap'||catching&&j===1&&held[0]?.u<.45;
+      const color=lit?rose:dark;
+      let inlet=s.inlet,low=s.low,apex=s.apex;
+      if(lead&&catching&&u<1){
+        const next=held[j+1];
+        const into=next.route?[next.route[0]-7,next.route[1]]:next.inlet;
+        // Start on the existing feed rather than spawning a second strand.
+        const before=into;
+        inlet=lerpPt(before,inlet,u);apex=lerpPt(before,apex,u);low=lerpPt(before,low,u);
+      }
+      if(hidden&&off){
+        const end=landing||original;
+        const settle=[end[0]+s.old*5,end[1]+5];
+        low=lerpPt(low,settle,off);
+        inlet=lerpPt(inlet,settle,off);
+        apex=lerpPt(apex,settle,off);
+      }
+      const bury=route;
+      const spread=lead&&pull?(type==='lift'?phase(.47,.8):firstOff):1;
+      if(bury){
+        const entry=[route[0]-7*spread,route[1]];
+        far+=yarn(feed(from,entry,ball),color,9);
+        far+=yarn(`M${pt(entry)} Q${inlet[0]-5} ${mix(inlet[1],entry[1],.48)} ${pt(inlet)}`,color,9);
+      }else far+=yarn(feed(from,inlet,ball),color,9);
+      const extent=u*(1-off);
+      far+=yarn(`M${pt(inlet)} Q${apex[0]-10*extent} ${apex[1]} ${pt(apex)}`,color,9);
+      let d=`M${pt(apex)} C${apex[0]+11*extent} ${apex[1]-extent} ${low[0]-3*extent} ${low[1]-9*extent} ${pt(low)}`;
+      if(bury){
+        const out=[route[0]+7*spread,route[1]];
+        d+=` Q${low[0]+6} ${mix(low[1],out[1],.5)} ${pt(out)}`;
+        from=out;
+      }else from=low;
+      if(j===held.length-1&&!bury){
+        d+=` Q${low[0]+5} ${mix(low[1],original[1],.5)} ${pt(original)}`;
+      }
+      if(lead&&onLip>.4)leading+=yarn(d,color,9);
+      else near=yarn(d,color,9)+near;
+      ball=false;
+    }
+    return {far,near,leading,released};
+  }
+  function scene(step,t,uid,key,context='row'){
+    if(step.type==='ring')return ring(step,t,uid,key==='magic');
+    const opts={key,ring:context==='ring',space:context==='space',foundation:context==='chain',
+      chain:key==='ch',tall:key==='dc'||key==='tr',side:key.endsWith('blo')?'back':key==='dec'?'front':'both'};
+    const motion=stitchMotion(step,t,opts);
+    const ground=stitchGround(step,motion,opts);
+    const stitch=stitchBody(step,motion,opts);
+    const yarnPath=winding(step,motion,opts);
+    const hookImage=shaftTool(motion.p,motion.roll,uid);
+    const layer=(key,content)=>content?`<g data-layer="${key}">${content}</g>`:'';
+    return layer('base',ground.under)+layer('far',yarnPath.far)+layer('stitch',stitch.body)+
+      layer('steel',hookImage)+layer('caught',yarnPath.leading)+layer('over',ground.cover)+
+      layer('front',yarnPath.near)+layer('ridge',ground.ridge+stitch.edge)+ground.hint;
   }
   // Interactive controls
   let sequence=0;
@@ -363,12 +641,20 @@
   function lessonPlan(key,context){
     const steps=create(key);
     if(key==='magic'){
+      if(context==='open-ring'){
+        steps[2].text='Bring the loop through and keep the ring open. Continue with the starting chains in your pattern. Do not add an extra chain.';
+        return steps.slice(0,3);
+      }
+      if(context==='secure-ring'){
+        steps[3].text='Yarn over and draw through once. This securing chain does not count. Leave the ring open for your first stitch.';
+        return steps.slice(0,4);
+      }
       const demo=lessonPlan('sc','ring');
       for(const step of demo)step.demo=true;
-      demo[0].title='First stitch · Enter the ring';
+      demo[0].title='Close-up · Enter the ring';
       demo[4].text='Draw through both pink loops. Mark the V of this first single crochet. The securing chain does not count.';
-      steps[4].title='Repeat into the same ring';
-      steps[4].text='This example uses six single crochets. Make five more around the ring and tail. Use the count in your own pattern.';
+      steps[4].title='Top view · Six stitches';
+      steps[4].text='Make five more single crochets around both strands for six in total. The view from above shows where to count each V.';
       steps.splice(4,0,...demo);
     }
     for(const step of steps){
@@ -458,7 +744,7 @@
       hand.innerHTML=icon('flip')+(left?'Left hand':'Right hand');
       hand.setAttribute('aria-label',`Using ${left?'left':'right'} hand. Switch to ${left?'right':'left'} hand`);
       const info={slipknot:14,ch:16,magic:23,sc:17,inc:26,dec:63,slst:18,hdc:21,dc:22,tr:156,scblo:30,hdcblo:30,sc2tog:27}[key];
-      const tutorial=window.GUIDES?.[left&&info<60?info+176:info];
+      const tutorial=window.GUIDES?.[key==='hdcblo'&&!left?149:left&&info<60?info+176:info];
       external.hidden=!tutorial;
       if(tutorial){
         external.href=tutorial[2];

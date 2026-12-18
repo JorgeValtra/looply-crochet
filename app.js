@@ -83,6 +83,9 @@ function details(p){
  const info=`<div class="detailIntro">${photo(p)}<div><p>${esc(p.summary)}</p><div class="actions">${badge(p.level||'My project')}${p.rows.length?badge(p.rows.length+' sections','list'):''}</div></div></div>`
  box(nameOf(p),`<div class="stack">${info}<div class="actions">${btn(finished?'restart:'+p.id:'begin:'+p.id,finished?'Start again':s?'Continue project':'Start project',finished?'undo':'play')}${p.urlSource?link('Original',p.urlSource):''}${btn('fav:'+p.id,isFav(p)?'Saved':'Save','heart','light')}</div>${p.manual?'':`<h3>Gather your supplies</h3><ul>${p.materials.map(v=>`<li>${esc(v)}</li>`).join('')}</ul><h3>Before you start</h3><p>${esc(p.start)}</p><div class="actions">${prepLesson(p)}</div><h3>Pattern · US terms</h3><div class="rowlist">${p.rows.map((r,i)=>`<details><summary>${esc(r.label)} <span>${esc(r.seq)}</span></summary><p>${esc(r.tip||'Work through the sequence in order.')}</p>${btn('jump:'+p.id+','+i,'Work this section','play','light')}</details>`).join('')}</div><h3>Finishing</h3><p>${esc(p.finish)}</p><p class="small">The image is an illustration. Yarn and tension affect the result.</p>`}${(s||p.id.startsWith('mine'))?btn('remove:'+p.id,'Remove from my projects','trash','quiet'):''}</div>`)
 }
+function ringSetup(row){
+ return /^ch\b/i.test(row?.seq?.trim()||'')?'open-ring':'secure-ring'
+}
 function prepLesson(p){
  return p.start.toLowerCase().includes('magic ring')?btn('prep:magic','Magic ring','play','light'):btn('prep:slipknot','Slip knot','play','light')
 }
@@ -97,7 +100,7 @@ function setup(p){
  box('Before your first stitch',`<div class="stack"><div class="detailIntro">${photo(p)}<div><h3>${esc(nameOf(p))}</h3><p>${esc(p.summary)}</p></div></div><h3>Gather your supplies</h3><ul>${p.materials.map(v=>`<li>${esc(v)}</li>`).join('')}</ul><h3>Set up your hook</h3><p>${esc(p.start)}</p><details id="firstLesson"><summary>Watch the ${key==='magic'?'magic ring':'slip knot'} lesson</summary><div id="setupDemo"></div></details><div class="actions">${btn('dismiss','I’m ready','check')}</div></div>`)
  $('#firstLesson').ontoggle=()=>{
    modalClean?.();modalClean=null
-   if($('#firstLesson')?.open)modalClean=window.mountLesson($('#setupDemo'),key,state.left)
+   if($('#firstLesson')?.open)modalClean=window.mountLesson($('#setupDemo'),key,state.left,key==='magic'?ringSetup(p.rows[0]):'row')
  }
 }
 function change(p,s){s.when=Date.now();state.progress[p.id]=s;save()}
@@ -149,7 +152,8 @@ function watch(k){
  let context='row'
  if(row){
   const firstRing=(s.row===0&&/magic ring/i.test(p.start))||/magic ring|into (?:the |a |the same )?ring/i.test(row.tip)
-  if(firstRing&&(['sc','hdc','dc','tr'].includes(k)||k==='slst'&&['whale','heart'].includes(p.id)))context='ring'
+  if(k==='magic'&&firstRing&&ringSetup(row)==='open-ring')context='open-ring'
+  else if(firstRing&&(['sc','hdc','dc','tr'].includes(k)||k==='slst'&&['whale','heart'].includes(p.id)))context='ring'
   else if(k==='dc'&&p.id==='square'&&s.row>0)context='space'
   else if(['sc','hdc'].includes(k)&&s.row===1&&p.rows[0].label==='Foundation')context='chain'
  }
@@ -169,9 +173,9 @@ function sectionList(p){
  box('Pattern sections',`<p>Choose a section to start there. The current section keeps its place.</p><div class="rowlist">${p.rows.map((r,i)=>`<button class="rowpick${s.row===i?' chosen':''}" data-a="jump:${p.id},${i}"><strong>${esc(r.label)}</strong><span>${esc(r.seq)}</span>${s.row>i?icon('check'):icon('next')}</button>`).join('')}</div>`)
  dlg.querySelector('.rowpick.chosen')?.scrollIntoView({block:'center'})
 }
-function lesson(k,back=false){
+function lesson(k,back=false,context='row'){
  box(window.lessonNames[k],`<div id="lessonArea"></div>${back?btn('details:'+previewId,'Back to pattern','book','light'):''}`)
- modalClean=window.mountLesson($('#lessonArea'),k,state.left)
+ modalClean=window.mountLesson($('#lessonArea'),k,state.left,context)
 }
 function relocate(p,s,count){
  const m=metrics(p,s)
@@ -281,7 +285,8 @@ function perform(code){
   if(!$('#rowEntry').value||confirm('Replace these rows with the example?')){$('#rowEntry').value='Round 1: sc 6 | Work into the magic ring and pull it closed.\nRound 2: inc 6\nRound 3: (sc, inc) x6';$('#rowEntry').dispatchEvent(new Event('input',{bubbles:true}))}
   break
  case 'details':details(findPattern(k));break
- case 'lesson':case 'prep':lesson(k,act==='prep'&&dlg.open);break
+ case 'lesson':lesson(k);break
+ case 'prep':lesson(k,dlg.open,k==='magic'?ringSetup(byId(dlg.open?previewId:id)?.rows?.[0]):'row');break
  case 'switch':watch(k);break
  case 'photo':openPhoto();break
  case 'counter':counter();break
