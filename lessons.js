@@ -393,7 +393,7 @@
       const l=b.catch?{kind:'hook',id:-1}:b.loops[0];
       seats.unshift({l,x,y:shaft(x),off:0,wound,slide,lead:true,old:-1});
     }
-    return {p,shaft,roll,seats,sweep,settle,phase,travel,insert,pull,seat};
+    return {p,shaft,roll,seats,sweep,settle,phase,travel,insert,pull,seat,startX:start[0],startY:start[1],startSlope:Math.tan(start[2]*Math.PI/180)};
   }
   // Two anchored curves form a stitch V. Raise the captured bar only over
   // the part of the hook inside it. No translucent overlays swap depth.
@@ -614,10 +614,13 @@
     }
     return {far,near,leading,released};
   }
+  function motionOptions(key,context){
+    return {key,ring:context==='ring',space:context==='space',foundation:context==='chain',
+      chain:key==='ch',tall:key==='dc'||key==='tr',side:key.endsWith('blo')?'back':key==='dec'?'front':'both'};
+  }
   function scene(step,t,uid,key,context='row'){
     if(step.type==='ring')return ring(step,t,uid,key==='magic');
-    const opts={key,ring:context==='ring',space:context==='space',foundation:context==='chain',
-      chain:key==='ch',tall:key==='dc'||key==='tr',side:key.endsWith('blo')?'back':key==='dec'?'front':'both'};
+    const opts=motionOptions(key,context);
     const motion=stitchMotion(step,t,opts);
     const ground=stitchGround(step,motion,opts);
     const stitch=stitchBody(step,motion,opts);
@@ -717,9 +720,57 @@
       .lesson-tool .lt-external{color:#396760;text-decoration:underline;text-underline-offset:3px;font-size:.88rem;font-weight:600;margin:14px auto 4px;display:block;width:fit-content}
       .lesson-tool .lt-external[hidden]{display:none}
       @media(max-width:420px){.lesson-tool .lt-controls button{padding:8px 6px;font-size:.86rem;gap:3px}.lesson-tool .lt-copy{min-height:8em}.lesson-tool .lt-top{padding-left:11px}.lesson-tool .lt-hint{font-size:.76rem}}
+      .lesson-tool [hidden]{display:none!important}
+      .lesson-tool .lt-mode{display:flex;align-items:center;background:#f4dfde;border-radius:30px;padding:3px}
+      .lesson-tool .lt-mode button{border:none;background:transparent;padding:4px 11px;min-height:30px;font-size:.84rem}
+      .lesson-tool .lt-mode button[aria-pressed=true]{background:#963b56;color:white}
+      .lesson-tool .lt-view{position:relative}
+      .lesson-tool .lt-canvas{width:100%;display:block;height:clamp(205px,32dvh,320px);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+      .lesson-tool .lt-canvas.lt-grab{cursor:grabbing}
+      .lesson-tool .lt-canvas:focus-visible{outline:2px solid #216d6b;outline-offset:-3px}
+      .lesson-tool .lt-follow{position:absolute;top:8px;left:9px;min-height:34px;padding:4px 10px;background:#fffffff2;font-size:.79rem;box-shadow:0 2px 5px #52243a0b}
+      .lesson-tool .lt-follow[aria-pressed=true]{background:#215f59;color:white;border-color:#215f59}
+      .lesson-tool .lt-zoom{position:absolute;top:8px;right:9px;display:grid;gap:5px}
+      .lesson-tool .lt-zoom button{background:#fffffff5;min-height:34px;width:34px;line-height:1;font-size:1.26rem;padding:0;box-shadow:0 2px 5px #52243a0b}
+      .lesson-tool .lt-angles{display:flex;align-items:center;gap:4px;justify-content:center;font-size:.84rem;margin:0 7px 3px}
+      .lesson-tool .lt-angles button{min-height:35px;padding:4px 12px;min-width:0;white-space:nowrap}
+      .lesson-tool .lt-angles button[aria-pressed=true]{background:#d2ebe4;color:#1d5b54;border-color:#86bfb4}
+      .lesson-tool .lt-angles .lt-home{background:transparent;border-color:transparent}
+      .lesson-tool .lt-number,.lesson-tool .lt-hand{white-space:nowrap}
+      @media(max-width:460px){
+        .lesson-tool .lt-angles button{padding:4px 3px;flex:1 1 0;font-size:.8rem}
+        .lesson-tool .lt-angles .lt-home{flex:1.15 1 0}
+        .lesson-tool .lt-mode button{padding:4px 8px}
+        .lesson-tool button.lt-hand{padding:4px 1px;font-size:.8rem}
+        .lesson-tool .lt-top{gap:2px;font-size:.8rem;padding-right:9px}
+        .lesson-tool .lt-canvas{height:clamp(190px,26dvh,254px)}
+      }
+      @media(max-width:370px){
+        .lesson-tool .lt-hand svg{display:none}
+        .lesson-tool .lt-mode button{padding:4px 6px;font-size:.78rem}
+        .lesson-tool .lt-angles{gap:2px;margin-inline:3px}
+        .lesson-tool .lt-angles button{font-size:.75rem}
+      }
     </style>
     <div class="lt-box">
-      <div class="lt-top"><span class="lt-number"></span><button type="button" class="lt-hand"></button></div>
+      <div class="lt-top"><span class="lt-number"></span><div class="lt-mode" role="group" aria-label="Lesson view" hidden>
+        <button type="button" class="lt-three" aria-label="3D model" aria-pressed="true">3D</button>
+        <button type="button" class="lt-two" aria-label="2D diagram" aria-pressed="false">2D</button>
+      </div><button type="button" class="lt-hand"></button></div>
+      <div class="lt-orbit" hidden>
+        <div class="lt-view">
+          <canvas class="lt-canvas" tabindex="0" role="img" aria-label="${labels[key]} in 3D. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Home resets the view."></canvas>
+          <button type="button" class="lt-follow" aria-pressed="false" title="Keep the hook tip centered as the stitch plays"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"><circle cx="10" cy="10" r="6.6"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4"/><circle cx="10" cy="10" r="1" fill="currentColor"/></svg>Follow hook</button>
+          <div class="lt-zoom">
+            <button class="lt-closer" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button class="lt-further" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+          </div>
+        </div>
+        <div class="lt-angles" role="group" aria-label="Camera angle">
+          ${['Front','Top','Side','Back'].map(title=>`<button type="button" aria-label="${title} view" aria-pressed="false" class="lt-${title.toLowerCase()}">${title}</button>`).join('')}
+          <button type="button" class="lt-home" aria-label="Reset 3D view" title="Reset rotation and zoom">Reset</button>
+        </div>
+      </div>
       <svg class="lt-image" viewBox="0 0 400 210" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${labels[key]} animated diagram">
         ${definitions(uid)}<g class="lt-scene"></g>
       </svg>
@@ -741,6 +792,51 @@
     const graphic=get('scene'),copy=get('copy'),prev=get('prev'),next=get('next'),play=get('main'),hand=get('hand');
 
     const range=get('range'),rate=get('speed'),repeat=get('repeat'),external=get('external');
+
+    let orbit=null,three=false;
+    const mode=get('mode'),model=get('orbit'),diagram=get('image');
+    const angles=['front','top','side','back'];
+    function inspect(){
+      if(playing){cancel();playing=auto=false;control()}
+    }
+    function view3d(){
+      if(!orbit)return;
+      model.hidden=!three;
+      diagram.toggleAttribute('hidden',three);
+      get('three').setAttribute('aria-pressed',String(three));
+      get('two').setAttribute('aria-pressed',String(!three));
+    }
+    function fallback(){
+      if(removed)return;
+      three=false;orbit?.dispose();orbit=null;
+      if(mode)mode.hidden=true;
+      if(model)model.hidden=true;
+      diagram?.removeAttribute('hidden');
+      mirror();draw();
+    }
+    function camera(name,scale,tracking){
+      get('follow').setAttribute('aria-pressed',String(tracking));
+      for(const a of angles)get(a).setAttribute('aria-pressed',String(a===name));
+      get('closer').disabled=scale>=4;
+      get('further').disabled=scale<=.7;
+    }
+    if(typeof window.createLoopOrbit==='function'&&get('canvas')?.getContext){
+      try{
+        orbit=window.createLoopOrbit(get('canvas'),inspect,camera,fallback);
+        mode.hidden=false;three=true;
+        try{three=localStorage.getItem('looply.lesson.view')!=='2d'}catch{}
+        for(const a of [...angles,'home'])get(a).onclick=()=>{inspect();orbit.preset(a)};
+        get('follow').onclick=()=>orbit.follow();
+        get('closer').onclick=()=>{inspect();orbit.zoomBy(1.25)};
+        get('further').onclick=()=>{inspect();orbit.zoomBy(.8)};
+        for(const a of ['three','two'])get(a).onclick=()=>{
+          three=a==='three';view3d();mirror();draw();
+          try{localStorage.setItem('looply.lesson.view',three?'3d':'2d')}catch{}
+        };
+        view3d();
+      }catch{fallback()}
+    }
+
     const done=()=>current===steps.length-1&&progress===1;
     function mirror(){
       graphic.setAttribute('transform',left?'translate(400 0) scale(-1 1)':'translate(0 0)');
@@ -754,7 +850,8 @@
         external.textContent=(key==='hdcblo'?'Back loops':key==='sc2tog'?'Decreases':'See the tutorial')+' at '+tutorial[1]+' ↗';
       }
       const hold=key==='magic'||key==='slipknot'||key==='ch'||context==='ring';
-      get('hint').textContent=hold?(left?'Hook in left hand · Yarn in right':'Hook in right hand · Yarn in left'):
+      orbit?.hand(left);
+      get('hint').textContent=three?'Drag to rotate · Pinch or scroll to zoom':hold?(left?'Hook in left hand · Yarn in right':'Hook in right hand · Yarn in left'):
         (left?'Hook on left · Work left to right →':'← Work right to left · Hook on right');
     }
     function control(){
@@ -780,7 +877,13 @@
     }
     function draw(){
       const step=steps[current];
-      graphic.innerHTML=scene(step,ease(progress),uid,step.demo?'sc':key,step.demo?'ring':context);
+      const k=step.demo?'sc':key,c=step.demo?'ring':context,t=ease(progress);
+      if(three){
+        try{
+          const m=step.type==='ring'?null:stitchMotion(step,t,motionOptions(k,c));
+          orbit.set(step,t,k,c,m,left);
+        }catch{fallback();return}
+      }else graphic.innerHTML=scene(step,t,uid,k,c);
       range.value=Math.round(progress*1000);
       range.setAttribute('aria-valuetext',Math.round(progress*100)+'% of '+step.title);
     }
@@ -840,7 +943,7 @@
     };
     label();run();
     return ()=>{
-      removed=true;cancel();
+      removed=true;cancel();orbit?.dispose();
       window.removeEventListener?.('looply-hand',syncHand);
       hand.onclick=prev.onclick=next.onclick=play.onclick=repeat.onclick=rate.onclick=range.oninput=null;
     };
