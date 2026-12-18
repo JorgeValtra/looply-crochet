@@ -751,6 +751,27 @@
         .lesson-tool .lt-angles{gap:2px;margin-inline:3px}
         .lesson-tool .lt-angles button{font-size:.75rem}
       }
+      @media(max-height:810px){
+        dialog:has(#lessonArea) .dhead{padding:8px 13px 8px 19px}
+        dialog:has(#lessonArea) .dbody{padding:12px 16px 14px}
+        .lesson-tool .lt-canvas{height:clamp(170px,26dvh,242px)}
+        .lesson-tool .lt-tools{padding:2px 10px 4px}
+        .lesson-tool .lt-track{margin-bottom:9px}
+        .lesson-tool .lt-copy{margin:10px 0;min-height:6.5em;font-size:.97rem}
+        .lesson-tool .lt-copy strong{font-size:1.02rem}
+        .lesson-tool .lt-external{margin:10px auto 0}
+      }
+      @media(max-height:700px){
+        dialog:has(#lessonArea){max-height:96dvh}
+        dialog:has(#lessonArea) .dhead{padding:5px 10px 5px 16px}
+        dialog:has(#lessonArea) .dbody{padding:9px 12px 12px}
+        .lesson-tool .lt-top{padding-top:4px}
+        .lesson-tool .lt-canvas{height:clamp(150px,25dvh,175px)}
+        .lesson-tool .lt-copy{min-height:5.4em;font-size:.92rem;margin:8px 0;line-height:1.38}
+        .lesson-tool .lt-angles{margin-bottom:1px}
+        .lesson-tool .lt-hint{font-size:.75rem}
+        .lesson-tool .lt-external{margin-top:8px}
+      }
     </style>
     <div class="lt-box">
       <div class="lt-top"><span class="lt-number"></span><div class="lt-mode" role="group" aria-label="Lesson view" hidden>

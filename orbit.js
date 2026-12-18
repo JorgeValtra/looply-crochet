@@ -711,7 +711,11 @@ function ring3d(g, step, t, magic) {
         if(s.lead){
           // In the groove the working yarn crosses the hook from the far
           // side to the near side. Slide it up the throat as the loop grows.
-          const path=h.catchAxis.point(18+1.8*(u-.5),5.4+9*Math.pow(2*u-1,2),13.6*(1-2*u));
+          const theta=2*u-1;
+          // Feed the far leg over the bowl, bending the near leg downward
+          // around the throat as it joins the loops already on the shaft.
+          const path=h.catchAxis.point(18+theta*(1.2+7*theta*theta),
+            5.4+(theta<0?6:-11)*theta*theta,-theta*(13.6-1.2*theta*theta));
           const toward=blend(path,running,s.slide);
           curve.push(toward);
         }else if(s.off){
@@ -722,7 +726,7 @@ function ring3d(g, step, t, magic) {
       }
       return curve;
     }
-    const approach=q=>add(q,[-56,-26,-29]);
+    const approach=(q,captured=0)=>add(q,[-56,-26,-29-29*captured]);
     // Form a catch from the strand that is already there. A pulled-up
     // loop is fed from behind the fabric, a wrap directly from the ball.
     const feed=first.l.kind==='pickup';
@@ -748,10 +752,11 @@ function ring3d(g, step, t, magic) {
         const [x,y,z]=via;
         const v=pickup?13:8;
         const leg=[[x-10,y-17,z-v-7],[x-7,y,z-v],[x-7,y+3,z+v]];
-        leg.forEach((d,i)=>points.push(blend(i===0?approach(head):head,d,how)));
+        leg.forEach((d,i)=>points.push(blend(i===0?approach(head,s.lead?1-s.slide:0):head,d,how)));
         points.push(blend(head,blend([x-7,y,z+v],head,.58),how));
       }else if(j===0||j===1&&seats[0].lead&&!seats[0].wound){
-        points.push(winding?blend(loose,approach(head),s.wound):approach(head));
+        const entry=approach(head,s.lead?1-s.slide:0);
+        points.push(winding?blend(loose,entry,s.wound):entry);
       }else{
         const avg=blend(points.at(-1),head,.52);
         const d=minus(avg,h.tip),l=dot(d,ax.x);
@@ -773,7 +778,12 @@ function ring3d(g, step, t, magic) {
   }
   function createGeometry(g,step,t,key,context,m){
     g.clear();
-    if(step.type==='ring')ring3d(g,step,t,key==='magic');
+    if(step.type==='ring'){
+      ring3d(g,step,t,key==='magic');
+      // Before insertion, centre close-ups on the yarn crossing itself.
+      const stage=step.state.stage;
+      if(stage<2&&g.focus)g.focus=blend([214,111,0],g.focus,stage===0?0:ease((t-.12)/.39));
+    }
     else{
       const h=pose3d(step,t,key,context,m);
       g.guard(h.tip,h.tool);
