@@ -403,7 +403,7 @@
     let under='',cover='',ridge='',hint='';
     const contacts=[];
     const gather=opts.key==='dec'?(step.type==='lift'?phase(.55,.96):a.loops.some(l=>l.kind==='pickup'||l.kind==='done')?1:0):0;
-    const side=opts.foundation?'back':a.focus||b.focus||'both';
+    const side=opts.foundation?'back':opts.side;
     const contact=x=>{
       const inA=a.through.includes(x),inB=b.through.includes(x);
       if(inA&&inB)return 1;
@@ -435,12 +435,15 @@
         for(const which of ['back','front']){
           const near=which==='front',selected=side==='both'||side===which;
           const peak=near?157:(side==='front'?121:128);
-          const held=shaft(x)+(side==='both'?(near?3:-13):side==='front'?-4:-7);
+          const held=shaft(x)+(side==='both'?(near?3:-13):side==='front'?-13:-7);
           const pinch=near&&[140,200].includes(x)?gather:0;
           const crest=mix(mix(peak,Math.min(peak,held),selected?c:0),138,pinch);
           const adjust=c*5*(near?1:-1)*(selected?1:0);
           const vx=mix(x+adjust,x<170?161:179,pinch);
-          const arc=yarn(`M${x-30} 146 C${x-19} 143 ${vx-15} ${crest} ${vx} ${crest} S${x+20} 145 ${x+30} 146`,marked&&selected?green:mint,9);
+          const saddle=near&&side==='front'?c*(1-pinch):0;
+          const halfWidth=15-6*saddle;
+          const path=`M${x-30} 146 C${x-19} ${143+18*saddle} ${vx-halfWidth} ${crest} ${vx} ${crest} S${x+20} ${145+16*saddle} ${x+30} 146`;
+          const arc=yarn(path,marked&&selected?green:mint,9);
           if(selected&&covers(x)){cover+=arc;contacts.push([x,which])}
           else if(near&&(marked&&!selected||pinch))ridge+=arc;
           else under+=arc;
