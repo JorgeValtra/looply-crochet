@@ -729,7 +729,7 @@
       .lesson-tool .lt-canvas.lt-grab{cursor:grabbing}
       .lesson-tool .lt-canvas:focus-visible{outline:2px solid #216d6b;outline-offset:-3px}
       .lesson-tool .lt-follow{position:absolute;top:8px;left:9px;min-height:34px;padding:4px 10px;background:#fffffff2;font-size:.79rem;box-shadow:0 2px 5px #52243a0b}
-      .lesson-tool .lt-follow[aria-pressed=true]{background:#215f59;color:white;border-color:#215f59}
+      .lesson-tool button.lt-follow[aria-pressed=true]:enabled{background:#215f59;color:white;border-color:#215f59}
       .lesson-tool .lt-zoom{position:absolute;top:8px;right:9px;display:grid;gap:5px}
       .lesson-tool .lt-zoom button{background:#fffffff5;min-height:34px;width:34px;line-height:1;font-size:1.26rem;padding:0;box-shadow:0 2px 5px #52243a0b}
       .lesson-tool .lt-angles{display:flex;align-items:center;gap:4px;justify-content:center;font-size:.84rem;margin:0 7px 3px}
