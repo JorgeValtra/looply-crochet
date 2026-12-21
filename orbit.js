@@ -38,9 +38,6 @@
       for(let j=0;j<vertices.length;j+=3)put(vertices[j],vertices[j+1],vertices[j+2],normals[j],normals[j+1],normals[j+2],c,mat,0,0);
       for(const i of indices)ids[count++]=offset+i;
     }
-    // Sweep a tube with a parallel-transport frame. Arc length, rather than
-    // point index, controls the pitch of the three twisted strands.
-
     let guard=null;
     // Each interval encloses the corresponding rings of hook vertices and
     // their joining triangles. The recess is offset from the shaft axis.
@@ -165,7 +162,6 @@
 
     // A capsule around each span bounds the complete yarn cross section,
     // including the twisted surface and the end caps.
-    const fixed=[];
     function strand(q,r){
       let u=0;
       const s={q,r,offset:size,arc:[0],limits:new Float64Array(q.length).fill(1),spans:[]};
@@ -181,7 +177,7 @@
       const s=A.s,h=B.s,i=A.i,j=B.i,same=s===h;
       if(same){
         if(j<=i+1)return;
-        if(s.arc[j+1]-s.arc[i]<15.9&&(!final||nearBend(s,i,j)))return;
+        if(s.arc[j]-s.arc[i+1]<10.3&&(!final||nearBend(s,i,j)))return;
       }
       const a=s.q[i],b=s.q[i+1],c=h.q[j],d=h.q[j+1];
       const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=d[0]-c[0],vy=d[1]-c[1],vz=d[2]-c[2];
@@ -194,7 +190,7 @@
       t=uu>1e-10?clamp((uv*l-un)/uu):0;
       x+=t*ux-vx*l;y+=t*uy-vy*l;z+=t*uz-vz*l;
       const dist=Math.sqrt(x*x+y*y+z*z);
-      const target=(s.r+h.r)*1.056;
+      const target=(s.r+h.r)*(s.core ? .56 : 1.056);
       if(dist>=target)return;
       if(final){
         // Compress both strands only as far as needed for shared contact.
@@ -203,17 +199,14 @@
         h.limits[j]=Math.min(h.limits[j],f);h.limits[j+1]=Math.min(h.limits[j+1],f);
         return;
       }
-      if(same&&s.arc[j]-s.arc[i+1]<7.5)return;
-      // Resolve near contact before meshing. Move the two sides equally
-      // on a free bight and leave the supporting fabric fixed.
-      if(dist<.001){
+      if(dist<.001&&!s.dynamic){
         x=uy*vz-uz*vy;y=uz*vx-ux*vz;z=ux*vy-uy*vx;
         if(x*x+y*y+z*z<.001){x=0;y=0;z=1}
       }
-      const k=(target-dist)*(same?.33:.6)/Math.sqrt(x*x+y*y+z*z);
-      const apply=(p,w)=>{p[0]+=x*k*w;p[1]+=y*k*w;p[2]+=z*k*w};
-      apply(a,1-t);apply(b,t);
-      if(same){apply(c,l-1);apply(d,-l)}
+      const k=(target-dist)/(s.inv+h.inv)*(s.dynamic ? .48/Math.max(1.55,dist) : .66/Math.sqrt(x*x+y*y+z*z));
+      const apply=(p,w)=>{if(s.dynamic)p=p.correction;p[0]+=x*k*w;p[1]+=y*k*w;p[2]+=z*k*w};
+      apply(a,(1-t)*s.inv);apply(b,t*s.inv);
+      apply(c,(l-1)*h.inv);apply(d,-l*h.inv);
     }
     function compress(s){
       // Each end cap shares the same limit as its end ring.
@@ -226,91 +219,286 @@
         }
       }
     }
-    function contacts(s,final){
-      const pad=11.3;
-      for(const a of s.spans){
-        const l=a.x-pad,h=a.X+pad,t=a.y-pad,b=a.Y+pad,n=a.z-pad,f=a.Z+pad;
-        for(const other of fixed){
-          if(other.x>h||other.X<l||other.y>b||other.Y<t||other.z>f||other.Z<n)continue;
-          contact(a,other,final);
+    // Keep both caps of each closed guide seated together. Pull the joined
+    // end of the working yarn toward the adjacent cloth before projection.
+    function seatEnds(threads){
+      const close=(s,i,p,d,w)=>{
+        const a=s.q[i],n=i?i-1:1;
+        const dist=mag(minus(a,p));
+        if(dist<=d)return;
+        const f=(dist-d)/dist*w;
+        for(let k=0;k<3;k++){
+          const delta=(p[k]-a[k])*f;
+          a[k]+=delta;s.q[n][k]+=delta*.32;
         }
-        for(let j=a.i+2;j<s.spans.length;j++){
-          const other=s.spans[j];
-          if(other.x>h||other.X<l||other.y>b||other.Y<t||other.z>f||other.Z<n)continue;
-          contact(a,other,final);
+      };
+      for(const s of threads){
+        const end=s.q.length-1;
+        if(s.closed){
+          const start=s.q[0].slice();
+          close(s,0,s.q[end],s.r*2.02,.49);
+          close(s,end,start,s.r*2.02,.49);
         }
-      }
-    }
-    function respace(q){
-      // Reparameterize by arc length. Folds on a single strand must not
-      // be treated as neighbours just because they share a tube.
-      const path=q.slice();q.length=0;q.push(path[0]);
-      let carry=0;
-      for(let i=1;i<path.length;i++){
-        const a=path[i-1],b=path[i],len=mag(minus(b,a));
-        for(let d=3.65-carry;d<len;d+=3.65)q.push(blend(a,b,d/len));
-        carry=(len+carry)%3.65;
-      }
-      if(carry<1.5&&q.length>1)q.pop();
-      q.push(path.at(-1));
-      }
-    function formLive(q,r){
-      respace(q);
-      for(let k=0;k<11;k++){
-        if(k===5||k===9)respace(q);
-        const s=strand(q,r);
-        contacts(s,false);
-        const weight=k<5?.29:k<9?.17:.055;
-        for(let i=1;i<q.length-1;i++){
-          const p=q[i];
-          for(let d=0;d<3;d++)p[d]+=weight*((q[i-1][d]+q[i+1][d])*.5-p[d]);
-        }
-        if(guard)clearance(q,r,k===10,k===10);
-      }
-      // Longitudinal projection may stretch individual samples. Split
-      // long spans before the final contact pass, without moving the curve.
-      for(let i=q.length-1;i>0;i--){
-        const a=q[i-1],b=q[i],length=mag(minus(b,a));
-        if(length>4.15){
-          const count=Math.ceil(length/3.9);
-          for(let j=count-1;j>=1;j--)q.splice(i,0,blend(a,b,j/count));
+        if(s.live){
+          const a=s.q[end];
+          let best=Infinity,target,d;
+          for(const other of threads){
+            if(other===s)continue;
+            for(let i=1;i<other.q.length;i++){
+              const x=other.q[i-1],y=other.q[i];
+              if(Math.abs(x[0]-a[0])>best+16)continue;
+              const edge=minus(y,x),f=clamp(dot(minus(a,x),edge)/(dot(edge,edge)||1));
+              const p=blend(x,y,f),dist=mag(minus(p,a));
+              if(dist<best){best=dist;target=p;d=1.004*(s.r+other.r)}
+            }
+          }
+          if(target)close(s,end,target,d,.99);
         }
       }
-      const s=strand(q,r);
-      bends(s);
-      contacts(s,true);
-      return s;
     }
 
-    function tube(input,r,hex,material='yarn',live=false){
-      const p=[];
-      for(const a of input)if(!p.length||mag(minus(a,p.at(-1)))>.09)p.push(a);
-      if(p.length<2)return;
-      const q=[p[0]],c=color(hex),mat=material==='metal'?1:material==='grip'?2:0;
-      for(let j=0;j<p.length-1;j++){
-        const a=p[j-1]||p[j],b=p[j],e=p[j+1],f=p[j+2]||e;
-        const d=mag(minus(e,b)),k=Math.min(10,Math.max(2,Math.ceil(d/(low?9:6))));
-        const left=Math.min(.5,d/(mag(minus(e,a))||1)),right=Math.min(.5,d/(mag(minus(f,b))||1));
-        for(let i=1;i<k;i++){
-          const t=i/k,h=t*t*(3-2*t),u=left*t*(1-t)*(1-t),w=right*t*t*(t-1);
-          q.push([0,1,2].map(l=>mix(b[l],e[l],h)+(e[l]-a[l])*u+(f[l]-b[l])*w));
+    // Advect material along each strand between equilibrium poses. A yarn
+    // over feeds extra length from the ball. Match in order along the curve
+    // so it cannot steal points from the next loop as its length changes.
+    function match(a,b){
+      const m=a.length,n=b.length,walk=[];
+      if(m===n&&a.every((p,i)=>mag(minus(p,b[i]))<3.2))return a.map((v,i)=>[i,i]);
+      const trace=new Uint8Array(m*n),cost=new Float64Array(m*n);
+      const extra=15;
+      for(let i=0;i<m;i++){
+        const j0=Math.max(0,i+Math.min(0,n-m)-extra),j1=Math.min(n-1,i+Math.max(0,n-m)+extra);
+        for(let j=j0;j<=j1;j++){
+          const k=i*n+j,p=a[i],q=b[j],x=p[0]-q[0],y=p[1]-q[1],z=p[2]-q[2];
+          let v=i&&j?cost[k-n-1]:k?Infinity:0,dir=0;
+          if(i&&j-i<Math.max(0,n-m)+extra&&cost[k-n]+12<v){v=cost[k-n]+12;dir=1}
+          if(j>j0&&cost[k-1]+12<v){v=cost[k-1]+12;dir=2}
+          trace[k]=dir;cost[k]=v+x*x+y*y+z*z;
         }
-        q.push(e);
       }
-      if(guard&&mat===0)clearance(q,r);
-      const strandData=live?formLive(q,r):strand(q,r);
+      let i=m-1,j=n-1;
+      while(i>=0&&j>=0){
+        walk.push([i,j]);const dir=trace[i*n+j];
+        if(dir!==2)i--;
+        if(dir!==1)j--;
+      }
+      return walk.reverse();
+    }
+    function interpolate(s,h,walk,f){
+      const p=[],arc=[];
+      let d=0;
+      for(const [i,j] of walk){
+        const v=blend(s.q[i],h.q[j],f);
+        if(p.length){
+          const dx=mag(minus(p.at(-1),v));if(dx<1e-5)continue;
+          d+=dx;
+        }
+        p.push(v);arc.push(d);
+      }
+      const q=[];
+      // Draw new material from the supply end, retaining the sampling
+      // phase on the held end. This keeps the twist still at the join.
+      const size=s.live?3.8:4.6;
+      if(s.live){p.reverse();arc.reverse();for(let i=0;i<arc.length;i++)arc[i]=d-arc[i]}
+      let k=1;
+      for(let u=0;u<d-1.65;u+=size){
+        while(k<arc.length-1&&arc[k]<u)k++;
+        q.push(blend(p[k-1],p[k],(u-arc[k-1])/(arc[k]-arc[k-1])));
+      }
+      if(q.length<2){q.length=0;q.push(p[0],blend(p[0],p.at(-1),.5))}
+      q.push(p.at(-1));if(s.live)q.reverse();
+      const result=strand(q,s.r);
+      result.goal=q.map(v=>v.slice());result.rest=size;
+      result.hex=s.hex;result.live=s.live;result.inv=s.inv;result.closed=s.closed;
+      return result;
+    }
+    let bank=null;
+    function timeline(id,t,sample,steps){
+      if(!bank||bank.id!==id)bank={id,frames:new Map(),tracks:new Map()};
+      const {frames,tracks}=bank;
+      const value=clamp(t)*steps,index=Math.min(steps-1,Math.floor(value));
+      const get=i=>{
+        if(!frames.has(i)){
+          const saved=guard;
+          const parts=sample(i/steps);
+          const list=equilibrium(parts);
+          guard=saved;
+          frames.set(i,list);
+        }
+        return frames.get(i);
+      };
+      for(const i of frames.keys())if(Math.abs(index-i)>4)frames.delete(i);
+      for(const i of tracks.keys())if(Math.abs(index-i)>4)tracks.delete(i);
+      const a=get(index),b=get(index+1);
+      if(!tracks.has(index))tracks.set(index,a.map((s,k)=>match(s.q,b[k].q)));
+      const link=tracks.get(index);
+      const threads=a.map((s,k)=>interpolate(s,b[k],link[k],value-index));
+      // Enforce contact at the displayed instant too. Straight blending
+      // alone could let a strand tunnel through the hook between poses.
+      settle(threads,7,10);
+      return threads;
+    }
+
+    // All colour sections use the same rope constraints. Guide points
+    // describe how the yarn is held, not where it must end up.
+    function guide(input,r,hex,material='yarn',live=false){
+      const p=[];
+      for(const a of input)if(!p.length||mag(minus(a,p.at(-1)))>.025)p.push(a);
+      if(p.length<2||r<.018)return;
+      const path=[p[0]],arc=[0];
+      let length=0;
+      for(let j=0;j<p.length-1;j++){
+        const a=p[j-1]||p[j],b=p[j],e=p[j+1],f=p[j+2]||e,d=mag(minus(e,b));
+        const left=Math.min(.5,d/(mag(minus(e,a))||1)),right=Math.min(.5,d/(mag(minus(f,b))||1));
+        for(let i=1;i<=7;i++){
+          const t=i/7,h=t*t*(3-2*t),u=left*t*(1-t)*(1-t),w=right*t*t*(t-1);
+          const pt=[0,1,2].map(l=>mix(b[l],e[l],h)+(e[l]-a[l])*u+(f[l]-b[l])*w);
+          length+=mag(minus(pt,path.at(-1)));arc.push(length);path.push(pt);
+        }
+      }
+      // Leave room for both rounded ends at a seam.
+      const inset=mag(minus(p[0],p.at(-1)))<.04?Math.min(length*.22,r*1.14):0;
+      const span=length-2*inset;
+      const n=Math.max(2,Math.round(span/(live?3.85:4.8)));
+      const q=[];
+      for(let i=0,k=1;i<=n;i++){
+        const d=inset+span*i/n;
+        while(k<arc.length-1&&arc[k]<d)k++;
+        q.push(blend(path[k-1],path[k],clamp((d-arc[k-1])/(arc[k]-arc[k-1]||1))));
+      }
+      const s=strand(q,r);
+      s.goal=q.map(v=>v.slice());s.rest=span/n;s.hex=hex;s.live=live;
+      s.inv=live?1:.52;s.closed=!!inset;
+      return s;
+    }
+    // Sweep-and-prune over the complete fabric, including the ends of
+    // each segment. Rebuild all bounds after every projection.
+    function pairs(edges,final){
+      const pad=11.5;
+      edges.sort((a,b)=>a.x-b.x);
+      for(let k=0;k<edges.length;k++){
+        const a=edges[k],h=a.X+pad,t=a.y-pad,b=a.Y+pad,n=a.z-pad,f=a.Z+pad;
+        for(let j=k+1;j<edges.length;j++){
+          const o=edges[j];
+          if(o.x>h)break;
+          if(o.y>b||o.Y<t||o.z>f||o.Z<n)continue;
+          if(a.s===o.s&&a.i>o.i)contact(o,a,final);
+          else contact(a,o,final);
+        }
+      }
+    }
+    function refit(s){
+      const {q,spans,arc}=s;
+      let u=0;
+      for(let i=0;i<spans.length;i++){
+        const a=q[i],b=q[i+1],o=spans[i];
+        o.x=Math.min(a[0],b[0]);o.X=Math.max(a[0],b[0]);
+        o.y=Math.min(a[1],b[1]);o.Y=Math.max(a[1],b[1]);
+        o.z=Math.min(a[2],b[2]);o.Z=Math.max(a[2],b[2]);
+        u+=mag(minus(a,b));arc[i+1]=u;
+      }
+    }
+    function tension(s,iter){
+      const {q,goal,rest}=s;
+      const spring=iter<5?.075:.012;
+      const bend=iter<4?.28:iter<7?.16:.066;
+      for(let i=0;i<q.length;i++){
+        const p=q[i],a=q[i-1],b=q[i+1],target=goal[i];
+        for(let j=0;j<3;j++){
+          p[j]+=(target[j]-p[j])*spring;
+          if(a&&b)p[j]+=((a[j]+b[j])*.5-p[j])*bend;
+        }
+        if(!a)continue;
+        const x=p[0]-a[0],y=p[1]-a[1],z=p[2]-a[2],length=Math.sqrt(x*x+y*y+z*z);
+        if(length<.0001)continue;
+        const restLength=s.dynamic&&(i===1||i===q.length-1)?mag(minus(goal[i],goal[i-1])):rest;
+        const change=(length-restLength)/length*.22;
+        a[0]+=change*x;a[1]+=change*y;a[2]+=change*z;
+        p[0]-=change*x;p[1]-=change*y;p[2]-=change*z;
+      }
+      if(guard)clearance(q,s.r,false);
+      refit(s);
+    }
+    function settle(threads,first,last){
+      const edges=[];
+      for(const s of threads)s.dynamic=first>0;
+      for(const s of threads)edges.push(...s.spans);
+      for(let iter=first;iter<last;iter++){
+        for(const s of threads)tension(s,iter);
+        // Accumulate simultaneous contact impulses on the moving line.
+        // Sorting the broad phase must not determine which side wins.
+        if(first)for(const s of threads)for(const p of s.q)p.correction=[0,0,0];
+        pairs(edges,false);
+        if(first)for(const s of threads)for(const p of s.q){
+          const d=p.correction,weight=1/Math.sqrt(1+dot(d,d)/10);
+          for(let i=0;i<3;i++)p[i]+=weight*d[i];
+        }
+        seatEnds(threads);
+      }
+    }
+    function equilibrium(sections){
+      const threads=sections.map(a=>guide(...a)).filter(Boolean);
+      settle(threads,0,10);
+      return threads;
+    }
+    function solve(sections,id,t,sample,steps){
+      const threads=sample?timeline(id,t,sample,steps):equilibrium(sections);
+      const edges=[],final=[];
+      for(const item of threads){
+        const {q,live}=item;
+        // Redistribute excess slack at acute folds before projecting the
+        // final surface. A rounded join should not collapse to a point.
+        for(let i=1;i+1<q.length;i++){
+          const a=q[i-1],b=q[i],c=q[i+1],u=minus(b,a),v=minus(c,b);
+          const cosine=dot(u,v)/((mag(u)*mag(v))||1);
+          const w=live&&i+2===q.length?1:.85*ease((.76-cosine)/.86);
+          if(w>0)q[i]=blend(b,blend(a,c,.5),w);
+        }
+        item.dynamic=false;
+        item.core=true;
+        refit(item);
+        edges.push(...item.spans);
+      }
+      // Resist crushing the core when several contacts coincide in a fold.
+      // Rebuild the spans after projection, then bound the entire outer ply.
+      pairs(edges,false);
+      edges.length=0;
+      for(const item of threads){
+        const {q,r,hex,live}=item;
+        if(guard)clearance(q,r,true,true);
+        for(let i=q.length-1;i>0;i--){
+          const a=q[i-1],b=q[i],length=mag(minus(b,a));
+          if(length<.006&&q.length>2){q.splice(i,1);continue}
+          if(length>5.65){
+            const count=Math.ceil(length/4.7);
+            for(let j=count-1;j>=1;j--)q.splice(i,0,blend(a,b,j/count));
+          }
+        }
+        const s=strand(q,r);
+        s.live=live;s.hex=hex;
+        bends(s);edges.push(...s.spans);final.push(s);
+      }
+      pairs(edges,true);
+      g.strands=final;
+      for(const s of final)g.tube(s.q,s.r,s.hex,'yarn',s.live,s);
+    }
+    function tube(input,r,hex,material='yarn',live=false,strandData){
+      if(!strandData){solve([[input,r,hex,material,live]]);return}
+      const q=strandData.q,c=color(hex),mat=0;
+      strandData.offset=size;
       const stride=sides+1;
       reserve((q.length+4)*stride,(q.length+4)*sides*6);
       let tangent=unit(minus(q[1],q[0]));
       let n=unit(cross(tangent,Math.abs(tangent[1])>.9?[1,0,0]:[0,1,0])),u=0;
+      // Texture follows the length paid out from the held end.
+      const phase=live?strandData.arc.at(-1)*.94/3:0;
       const first=size/12;
       function section(pos,axial,swell,angle,across=n,h=cross(tangent,n)){
         const start=size/12,base=add(pos,scale(tangent,r*axial));
         const sinCap=Math.sin(angle),cosCap=Math.cos(angle);
         for(let j=0;j<=sides;j++){
           const x=across[0]*cos[j]+h[0]*sin[j],y=across[1]*cos[j]+h[1]*sin[j],z=across[2]*cos[j]+h[2]*sin[j];
-          const t=2*pi*j/sides;
-          const twist=mat===0?1+.04*Math.cos(3*t-u*.94):1,rad=r*swell*twist;
+          const t=2*pi*j/sides+phase;
+          const twist=mat===0?1+.026*Math.cos(3*t-u*.94):1,rad=r*swell*twist;
           const k=across===n?cosCap:1/(Math.sqrt(x*x+y*y+z*z)||1);
           put(base[0]+rad*x,base[1]+rad*y,base[2]+rad*z,x*k+tangent[0]*sinCap,y*k+tangent[1]*sinCap,z*k+tangent[2]*sinCap,c,mat,u,t);
           if(start!==first&&j){
@@ -324,7 +512,7 @@
       for(let j=0;j<q.length;j++){
         if(j)u+=mag(minus(q[j],q[j-1]));
 
-        if(live&&j&&j+1<q.length){
+        if(j&&j+1<q.length){
           // A miter lies in the bisector plane. Looking down either
           // segment, its projected vertices keep the same angular order.
           // This prevents crossed faces on the inside of a tight bend.
@@ -345,10 +533,9 @@
         section(q[j],0,1,0);
       }
       section(q.at(-1),.7,.72,.77);section(q.at(-1),1,0,pi/2);
-      if(live){compress(strandData);for(const edge of fixed)if(!edge.i)compress(edge.s)}
-      else fixed.push(...strandData.spans);
+      compress(strandData);
     }
-    const g={frame,mesh,tube,hook(tip,dir,roll){g.guard(tip,frame(tip,dir,roll));g.focus=add(tip,scale(unit(dir),32));hook3d(g,tip,dir,roll)},guard(tip,ax){guard={tip,ax}},clear(){size=count=0;guard=null;fixed.length=0},
+    const g={frame,mesh,tube,solve,hook(tip,dir,roll){g.guard(tip,frame(tip,dir,roll));g.focus=add(tip,scale(unit(dir),32));hook3d(g,tip,dir,roll)},guard(tip,ax){guard={tip,ax}},clear(){size=count=0;guard=null;g.strands=null},
       get data(){return v.subarray(0,size)},get indices(){return ids.subarray(0,count)}};
     return g;
   }
@@ -662,8 +849,9 @@ function ring3d(g, step, t, magic) {
       const p=points[i],a=points[i-1],b=points[i+1];
       const L=Math.hypot(...a.map((v,j)=>v-p[j])),R=Math.hypot(...b.map((v,j)=>v-p[j]));
       const d=Math.min(5.8,L*.3,R*.3);
-      if(d<1.2){smooth.push(p);continue}
-      smooth.push(V(p,a,d/L),V(p,b,d/R));
+      const round=d*phase(d,.6,1.6);
+      if(round<.01){smooth.push(p);continue}
+      smooth.push(V(p,a,round/L),V(p,b,round/R));
     }
     smooth.push(points.at(-1));
     return smooth;
@@ -678,39 +866,50 @@ function ring3d(g, step, t, magic) {
     });
   }
   const straight=[1,0,0];
-  // An overhead view of the six completed stitches. Every post dips under
-  // both strands of the core, then passes in front to reach the upper V.
+
+  // In the overhead summary the first stitch stays anchored to the live
+  // loop. Trace one continuous strand around the core, from the visible
+  // first stitch through the other five. No stitch is stamped into place.
   if(magic&&n>=4){
-    const u=n===5?t:0, R=mix(36,14,u),T=R+30,C=[198,128,0];
+    const u=n===5?t:0,R=mix(29,18.5,u),T=R+29,C=[198,133];
     function polar(a,r,z){
-      return [C[0]+Math.sin(a)*r,C[1]-Math.cos(a)*r,z+4*Math.sin(a)+2*Math.sin(2*a)];
+      return [C[0]+Math.sin(a)*r,C[1]-Math.cos(a)*r,z+2*Math.sin(a)];
     }
-    const circle=(r,angle,depth)=>Array.from({length:37},(_,j)=>polar(angle(j/36),r(j/36),depth(j/36)));
-    // A continuous spiral leaves a gap of one yarn diameter between turns.
-    const inner=circle(f=>R+10*f,f=>-2*pi*f,f=>-3+2*f);
-    const outer=circle(f=>R+10+10*f,f=>-2*pi*f,f=>-1+2*f);
+    const spiral=f=>polar(-pi/6-2*pi*f,R+10.5*f,-.8+.8*f);
+    const cut=4.7/(2*pi*(R+10.5));
+    const inner=Array.from({length:37},(_,j)=>spiral(j/36*(1-cut)));
+    const outer=Array.from({length:37},(_,j)=>spiral(1+cut+j/36*(1-cut)));
     const exit=outer[36];
-    const cap=T+6,top=128-cap,head=[145,top-31,22];
+    const top=C[1]-T-13,head=[145,top-21,22];
     g.hook(head,straight,0);
     tube(inner,mint,4.4);
-    tube([...outer,[166,exit[1]-3,5],[128-23*u,exit[1]+6,10],[87-35*u,exit[1]+22,16],[58-40*u,exit[1]+23,22]],green,4.4);
-    const done=n===4?Math.min(6,1+Math.floor(t*5.999)):6;
-    for(let i=6-done;i<6;i++){
-      const a=(i+1)*pi/3;
-      const p=(offset,r,z)=>polar(a+offset,r,z);
-      const shade=n===4&&i===6-done&&t<.98?berry:pink;
-      const root=R-9;
-      const under=[p(-.28,T,-6),p(-.19,R+22,-13),p(-.08,R+4,-15),
-        p(0,root+3,-10),p(0,root,-1),p(.02,root+3,9),p(.09,R+10,12),
-        p(.17,R+22,13),p(.24,T,6)];
-      tube(under,shade,4.1);
-      // The V is tipped forward. Its two ends join its neighboring Vs.
-      tube([p(-pi/6,T-3,0),p(-.28,T,-6),p(0,cap,-6),p(.3,T,-6),
-        p(pi/6,T-3,0),p(.24,T,6),p(0,cap,6),p(-.28,T,6),p(-pi/6,T-3,0)],shade,4.1);
+    tube([...outer,[exit[0]-12,exit[1]+8,16],[exit[0]-30,exit[1]+15,29],[109-30*u,exit[1]+37,29],[68-40*u,exit[1]+36,25]],green,4.4);
+    const braid=[];
+    for(let i=0;i<6;i++){
+      const p=(offset,r,z)=>polar(i*pi/3+offset,r,-z);
+      // Under the two foundation strands, around the inside of the ring,
+      // out across the front, then back along the two edges of the V.
+      braid.push(p(-.31,T,-10),p(-.25,T-7,-14),p(-.20,R+8,-14),
+        p(-.17,R-6,-12),p(0,mix(10.25,9.5,u),0),p(.17,R-6,12),p(.2,R+8,14),
+        p(.22,T-2,14),p(.34,T+4,5),p(.24,T+11,-4),p(0,T+5,-5),
+        p(-.39,T+13,-12),p(-.493,T+18,2),p(0,T+11,8),p(.509,T+18,14));
+      if(i<5)braid.push(p(.525,T+8,6),p(.61,T+3,-5));
+      else braid.push(p(.53,T+8,7),p(.58,T-6,12),p(.61,R+8,13),p(.632,R,9.8));
     }
+    // Parameterize by length so small bends draw at the same pace as
+    // long runs. Preserve a rounded tip as each new section is revealed.
+    const lengths=braid.map((p,i)=>i?Math.hypot(...p.map((x,j)=>x-braid[i-1][j])):0);
+    let remaining=n===5?Infinity:t*lengths.slice(15).reduce((a,b)=>a+b,0);
+    const stitch=braid.slice(0,15);
+    for(let i=15;i<braid.length&&remaining>0;i++){
+      const d=lengths[i];
+      stitch.push(V(braid[i-1],braid[i],Math.min(1,remaining/d)));
+      remaining-=d;
+    }
+    tube(stitch,berry,4.05);
     const P=basis(head,straight);
-    tube([[-14,32,-26],[67,18,-21],[146,top-18,-9],[191,top-7,3],
-      ...crown(P,53),[205,top-10,30],[198,top,6]]);
+    tube([[-14,32,-26],[67,18,-21],[146,top-18,-9],[178,top-14,4],
+      ...crown(P,53),[197,top-1,32],polar(-.23,T+9,25),polar(-.31,T+2,19.3)]);
     return;
   }
   const wrap=n===0?t:1,reach=n===1?t:n>1?1:0,pull=n===2?t:n>2?1:0;
@@ -719,59 +918,70 @@ function ring3d(g, step, t, magic) {
     [147,175,3],[193,190,11],[238,174,15],[257,138,14],[245,108,8]];
   // The circle tips out of the picture plane as it tightens. Its near and
   // far edges end up around the two vertical legs of the knot.
-  const snug=[[211,85,16],[199,81,4],[185,80,8],[182,78,22],
-    [185,76,37],[195,75,48],[208,76,46],[214,79,36],[215,80,24]];
+  const snug=[[211,85,16],[199,79,0],[182,79,4],[182,78,22],
+    [185,76,37],[195,75,50],[211,75,50],[219,79,38],[217,80,24]];
   const core=blend(loose,snug,cinch);
   const startTail=[[245,108,8],[268,87,15],[310,69,24],[339,79,31],[361,106,29]];
   const crossTail=[[245,108,8],[218,79,8],[173,74,-1],[118,94,10],[61,139,23]];
-  const pulledTail=[[215,80,24],[221,100,3],[173,135,-29],[99,153,3],[23,174,14]];
+  const pulledTail=[[217,80,24],[223,68,-2],[150,54,-4],[77,102,20],[23,174,24]];
   const tail=blend(blend(startTail,crossTail,wrap),pulledTail,cinch);
   const gather=Math.sin(cinch*pi);
-  tail[1]=tail[1].map((v,i)=>v+gather*[7.3,1.6,-3.6][i]);
-  tail[2]=tail[2].map((v,i)=>v+gather*[13.6,-12.5,-8.8][i]);
+  tail[1]=tail[1].map((v,i)=>v+gather*[4,-8,0][i]);
+  tail[2]=tail[2].map((v,i)=>v+gather*[1,-6,1][i]);
   tail.forEach((p,i)=>{p[2]+=Math.sin(wrap*pi)*i*8;p[1]-=Math.sin(wrap*pi)*i*8});
+  // Each pair of rounded ends should meet without interpenetrating.
+  const out=norm(tail[1].map((v,k)=>v-tail[0][k]));
+  tail[0]=tail[0].map((v,k)=>v+9.75*out[k]);
   // Keep one strand running from the ball over the hook into the crossed
   // circle. A point at the bottom of the hook bowl is 5.8 units from its
   // centreline. Slide the bight along the widening throat before rolling.
-  function bight(P,s) {
+  function bight(P,s,theta=0) {
     const d=18+35*s, spread=phase(d,18,37);
     return Array.from({length:13},(_,i)=>{
-      const u=(i-6)/6,theta=1.95*u;
+      const u=(i-6)/6,a=1.95*u;
       const x=d+mix(2*u+5*u*u*u,6*u,spread);
-      const y=mix(-5.8-6*u*u,-11.5*Math.cos(theta),spread);
-      const z=mix(11.5*u,11.5*Math.sin(theta),spread);
-      return P(x,y,z);
+      const y=mix(-5.8-6*u*u,-11.5*Math.cos(a),spread);
+      const z=mix(11.5*u,11.5*Math.sin(a),spread);
+      return P(x,y*Math.cos(theta)-z*Math.sin(theta),y*Math.sin(theta)+z*Math.cos(theta));
     });
   }
   const feed=[[-48,32,-49],[52,28,-50]];
   const raised=[145,53,26];
   const entry=[111,62,-50],axis=[1,.76,.77];
   const center=[197,135,42],behind=[176,128,-15];
-  const catchArc=bight(basis(entry,axis),0);
+  // Turn the bight with the tool as the hook rises. Both legs must travel
+  // around the same side of the lip, clear of the return strand.
+  const turn=-pi*(1-phase(pull,0.53,0.85));
+  const catchArc=bight(basis(entry,axis),0,turn);
   const seat=[[164,100,-24],[179,110,-10],[184,110,9],[186,92,21]];
   const anchor=[[214,82,40],[223,103,25],[223,106,2]];
-  const pressure=V([86,41,-65],[109,55,-28],phase(pull,.13,.51));
+  const pressure=V([70,57,-44],[109,55,-28],phase(pull,.06,.33));
 
   function show(head,dir,roll,thread) {
     g.hook(head,dir,roll);
     tube(core,mint);
     tube(tail,green);
+    const toward=V(V([2,-4,-8],[9,8,2],phase(pull,.28,.53)),[-1,8,6],cinch);
+    const end=norm(toward);
+    thread[thread.length-1]=core[0].map((v,k)=>v+9.75*end[k]);
     tube(curved(thread));
   }
   if(magic&&n===3){
     // Keep the first loop threaded over the ring. The yarn-over is formed
     // by the free length leading to the ball, before that first loop.
-    const under=phase(t,0,.20),draw=phase(t,.36,.72);
+    const under=phase(t,0,.16),draw=phase(t,.36,.72);
     const clear=phase(t,.64,.86),raise=phase(t,.72,1);
-    const head=[145-17*under+104*draw-87*raise,53+9*under-10*draw-13*raise,26];
+    const head=[145-17*under+104*draw-87*raise,53+4*under-8*draw-10*raise,26];
     const P=basis(head,straight);
     const lead=bight(P,phase(t,.74,.99));
     // The feed already runs below the crossed strands. Pick up its exposed
     // leg and sweep it around the nose, leaving the crossing in place.
-    const exposed=Array.from({length:13},()=>seat[2]);
+    const prep=phase(t,0,.045);
+    const exposed=Array.from({length:13},(_,i)=>V(seat[2],seat[3],(.15+i*.055)*prep));
     const sweep=Array.from({length:13},(_,i)=>V([109,43,8],[115,45,48],i/12));
-    const above=Array.from({length:13},(_,i)=>V([123,37,6],[149,39,46],i/12));
-    const winding=blend(blend(blend(exposed,sweep,phase(t,0,.12)),above,phase(t,.12,.21)),lead,phase(t,.20,.36));
+    const around=sweep.map(([x,y,z])=>[x,y+30*(1-phase(t,.093,.151)),z+(13-(z-8)*.3)*(1-phase(t,.09,.125))]);
+    const above=Array.from({length:13},(_,i)=>V([118,37,10],[149,39,46],i/12));
+    const winding=blend(blend(blend(exposed,around,phase(t,.015,.115)),above,phase(t,.14,.22)),lead,phase(t,.20,.36));
     // The loop still on the shaft opens enough to admit both the hook head
     // and the caught strand. Once the head has gone through, the old loop
     // tips inward around the two legs of the new loop to make a chain.
@@ -780,23 +990,22 @@ function ring3d(g, step, t, magic) {
     const old=Array.from({length:13},(_,i)=>{
       const u=(i-6)/6,a=1.95*u;
       const running=[198+6*u,head[1]-r*Math.cos(a),26+r*Math.sin(a)];
-      const secure=[198-14*Math.cos(a),73+3*u,30+16*Math.sin(a)];
+      const secure=[201-21*Math.cos(a),70+3*u,32+18*Math.sin(a)];
       return V(running,secure,clear);
     });
     const throat=phase(t,.44,.62),gate=phase(t,.58,.76);
     // Let both sides of the new bight travel through the open loop before
     // seating the chain. Points to its left remain on the supply side.
-    const inLeg=V([180,56,15],[192,81,24],gate);
-    const outLeg=V([180,65,38],[207,88,35],gate);
-    const entering=V(V(seat[2],[100,38,-16],under),[135,51,17],throat);
+    const inLeg=V([180,56,15],[195,83,24],gate);
+    const outLeg=V([180,65,38],[201,89,37],gate);
+    const entering=V(V(seat[2],[142,76,16],under),[158,83,19],throat);
     const through=V(entering,inLeg,throat);
-    const returning=V(seat[2],V([155,78,43],outLeg,throat),under);
-    const oldBack=V(seat[3],[188,96,20],clear);
-    const oldFront=V(anchor[0],[211,92,41],clear);
-    const bridge=V(seat[2],[190,101,30],under);
-    const low=V(seat[2],[182,108,35],under);
-    const takeUp=blend(seat.slice(0,3),[[86,40,-40],[90,41,-28],[96,42,-22]],phase(t,0,.12));
-    takeUp.forEach((p,j)=>{p[0]-=10*Math.sin(pi*under);p[2]-=(2-j)*12*Math.sin(pi*under)});
+    const returning=V(V(seat[2],seat[3],.88*prep),V([148,78,43],outLeg,throat),under);
+    const oldBack=V(seat[3],[202,92,17],clear);
+    const oldFront=V(anchor[0],[222,95,43],clear);
+    const bridge=V(V(seat[2],seat[3],prep),[183,99,28],under);
+    const low=V(V(seat[2],seat[3],prep),[172,96,38],under);
+    const takeUp=blend(seat.slice(0,3),[[150,94,-26],[165,110,-8],[167,107,10]],under);
     show(head,straight,pi*under*(1-phase(raise,.60,.94)),
       [...feed,[82,40,-41],...takeUp,entering,through,...winding,returning,low,bridge,oldBack,...old,oldFront,anchor[1],anchor[2],core[0]]);
     return;
@@ -806,14 +1015,14 @@ function ring3d(g, step, t, magic) {
   const slide=phase(pull,.65,.97);
   let head=V(V(V([282,63,69],center,enter),behind,dip),entry,go);
   head=V(V(V(head,behind,back),center,rise),raised,hold);
-  head[0]+=46*Math.sin(pi*hold);
+  head[0]+=4*Math.sin(pi*hold);
   const dir=V(V([1,-.09,.05],axis,enter),straight,hold);
   head[2]-=12*Math.sin(back*pi);
   const P=basis(head,dir);
-  const roll=pi*phase(reach,.64,.93)*(1-phase(slide,.59,1));
-  const looseArc=catchArc.map((p,j)=>V([108,52,-58],[156,68,-39],j/12));
+  const roll=(pi*(1-phase(slide,.59,1))+turn)*phase(reach,.64,.93);
+  const looseArc=catchArc.map((p,j)=>V([92,87,-35],[141,98,-58],j/12));
   const grip=phase(reach,.78,.98);
-  const arc=n<2?blend(looseArc,catchArc,grip):bight(P,slide);
+  const arc=n<2?blend(looseArc,catchArc,grip):bight(P,slide,turn);
   const first=arc[0],last=arc[12];
   const leadBase=[169,75,-31];
   const landing=phase(pull,.28,.53);
@@ -822,33 +1031,44 @@ function ring3d(g, step, t, magic) {
   const flex=Math.sin(hold*pi);
   feedGuide[3][2]-=14*flex;
   feedGuide[3][1]+=12*flex;
+  const flexPull=Math.sin(pi*landing);
+  for(let i=0;i<4;i++){feedGuide[i][0]-=(i<2?1:5)*flexPull;feedGuide[i][1]+=11*flexPull;feedGuide[i][2]-=(i<2?9:0)*flexPull}
   const slack=V(pressure,[82,40,-41],landing);
   const toCircle=blend([V(last,leadBase,.5),leadBase,[192,82,-21]],anchor,landing);
-  toCircle.forEach(p=>p[1]+=21*Math.sin(pi*landing));
-  toCircle[0][2]+=20*flex;
-  toCircle[0][1]+=17*flex;
-  toCircle[1][0]-=19*flex;
-  toCircle[2][0]-=14*flex;
+  toCircle.forEach((p,i)=>{p[0]+=(i===2?6:18)*flexPull;p[1]+=21*flexPull});
+  const reachBack=phase(pull,.1,.28)*(1-phase(pull,.3,.4));
+  toCircle[0][0]+=17*reachBack;
+  toCircle[0][2]+=8*reachBack;
+  const reachBase=phase(pull,.05,.26)*(1-phase(pull,.28,.43));
+  toCircle[1][0]+=19*reachBase;toCircle[1][1]+=21*reachBase;toCircle[1][2]-=3*reachBase;
+  toCircle[2]=V(V([192,82,-21],[218,104,-28],phase(pull,.265,.36)),anchor[2],phase(pull,.36,.50));
+  toCircle[0][2]+=8*flex;
+  toCircle[0][1]+=50*flex;
+  toCircle[1][0]-=3*flex;
+  toCircle[2][0]-=3*flex;
   const cinchSeat=blend(feedGuide,[[145,71,-16],[183,95,-7],[191,94,7],[194,78,14]],cinch);
+  const guideAround=Math.sin(pi*phase(pull,.5,.83));
+  const below=V(cinchSeat[3],first,guideAround*.54);
+  below[0]-=24*guideAround;below[1]-=9*guideAround;
   const cinchLeg=blend(toCircle,[[205,74,37],[207,87,34],[210,92,26]],cinch);
   cinchSeat[0][2]-=19*gather;cinchSeat[1][2]-=16*gather;
   cinchSeat[1][1]+=25*gather;
   cinchSeat[1][0]+=4*gather;cinchSeat[1][1]+=6*gather;
-  show(head,dir,roll,[...feed,slack,...cinchSeat,...arc,...cinchLeg,core[0]]);
+  show(head,dir,roll,[...feed,slack,...cinchSeat,below,...arc,...cinchLeg,core[0]]);
 }
-
   const rose='#dc507d',berry='#b52f60',mint='#82c2ba',teal='#008371',pale='#a3d5cc',prior='#e493ab';
   // The working row runs along X. The near strand of each top V faces +Z.
   function pose3d(step,t,key,c,m){
     const a=step.prev,b=step.state;
     const ring=c==='ring',space=c==='space',back=key.endsWith('blo')||c==='chain',front=key==='dec';
     const phase=m.phase,ins=m.insert,exit=m.pull&&a.through.length;
-    const target=ins?b.target:a.target,second=front&&a.through.length&&ins;
+    const split=key==='inc'&&a.posts.length>0;
+    const target=(ins?b.target:a.target)-(split?11:0),second=front&&a.through.length&&ins;
     const both=!(front||back||ring||space);
     const focus=front?[target,126,13]:back?[target,129,-11]:both?[target,141,0]:[target,147,0];
     const slope=front?[1,.03,.26]:back?[1,-.02,1.87]:ring||space?[1,.57,1.08]:[1,.27,2.65];
     const loaded=x=>minus([x,focus[1],focus[2]],scale(slope,front?47:both?28:back?35:53));
-    const near=front?(second?[target+16,151,30]:[target+8,159,40]):back?[target+3,129,2]:both?[target+14,145,36]:[target+4,163,36];
+    const near=front?(second?[target+26,151,30]:[target+8,159,40]):back?[target+3,129,2]:both?[target+14,145,36]:[target+4,163,36];
     const base=[m.p[0],m.p[1],29],rest=[1,Math.tan(m.p[2]*pi/180),.064];
     let tip=base,dir=rest,engaged=0;
     if(ins){
@@ -856,7 +1076,7 @@ function ring3d(g, step, t, magic) {
       const entry=phase(0,.39),push=phase(.36,1);
       tip=blend(blend(from,near,entry),loaded(target),push);
       const tilt=second?[1,-.28,.08]:[1,-.18,.13];
-      dir=blend(blend(second?slope:[1,m.startSlope,.064],tilt,entry),slope,push);
+      dir=blend(blend(second?slope:[1,m.startSlope,.064],tilt,entry),slope,split?phase(.22,.55):push);
       engaged=push;
     }else if(exit){
       // Retrace the opening first. In a slip stitch continue through the
@@ -864,19 +1084,21 @@ function ring3d(g, step, t, magic) {
       const retreat=phase(.02,key==='slst'?.42:.56),rise=phase(key==='slst'?.38:.53,key==='slst'?.63:.87);
       const out=front?[212,161,39]:back?[target+3,129,2]:both?[target+15,145,39]:[target+9,161,39];
       tip=blend(blend(loaded(target),out,retreat),base,rise);
-      dir=blend(blend(slope,[1,-.15,.1],retreat),rest,rise);
+      dir=blend(blend(slope,[1,-.15,.1],split?phase(.38,.66):retreat),rest,rise);
       engaged=1-retreat;
     }else if(a.through.length){
       const rock=Math.sin(pi*t);
       tip=add(loaded(target),[-5*rock,4*rock,-4*rock]);
       dir=add(slope,[0,-.04*rock,.035*rock]);engaged=1;
     }
+    if(split&&(ins||exit))tip[2]+=34*(ins?phase(0,.26)*(1-phase(.46,.68)):phase(.34,.63)*(1-phase(.83,1)));
     // Rotate the groove toward the viewer for the draw, then let the loop
     // ride onto the shaft before returning the hook to its resting angle.
-    const capture=m.pull?pi*(1-.83*phase(.02,.26)+.83*phase(exit&&key!=='slst'?.48:.64,.84)):
+    const capture=m.pull?pi*(1-.60*phase(.02,.26)+.60*phase(exit&&key!=='slst'?.48:.64,.84)):
       step.type==='wrap'?pi*phase(.03,.56):m.roll*pi;
     const roll=m.pull||step.type==='wrap'?capture*(1-phase(.84,1)):capture;
     const ax=frame(tip,dir),tool=frame(tip,dir,roll);
+    const total=a.loops.filter(l=>!b.loops.includes(l)).length;
     const seats=m.seats.map(s=>{
       let pos=s.x-m.p[0];
       if(!s.lead){
@@ -889,35 +1111,43 @@ function ring3d(g, step, t, magic) {
       if(!s.lead&&m.pull&&!b.loops.includes(s.l)){
         // Leave the old loop on the shaft until the groove, lip and nose
         // have passed it. Give the incoming bight space inside that loop.
-        const passed=phase(.65,.80),gap=key==='slst'?mix(both?112:108,-11,phase(.37,.68)):Math.min(pos,s.x-m.sweep);
-        const released=ease((-gap-3)/17);
-        const off=Math.max(passed, released*(.92+.08*phase(.53,.68)));
-        const open=ease((43-gap)/18)*(1-off);
-        return {...s,pos:gap,off,open};
+        const slip=key==='slst';
+        const gap=slip?mix(both?112:108,-11,phase(.37,.68)):s.x-m.sweep;
+        // Each old loop slides down its own track. Keep the loop
+        // open until the lip clears it, without deleting the cast-off yarn.
+        const leave=slip?.617:total===1?.535:total===2?[.398,.564][s.old]:[.344,.448,.582][s.old];
+        const off=phase(leave,Math.min(.932,leave+.32));
+        const open=ease((43-gap)/24)*(1-off);
+        return {...s,pos:gap,off,open,leave};
       }
       return {...s,pos};
     });
-    return {tip,dir,roll,ax,tool,seats,catchAxis:frame(tip,dir,capture),ring,space,back,front,engaged,focus,phase,target};
+    return {tip,dir,roll,ax,tool,seats,catchAxis:frame(tip,dir,capture),capture,ring,space,back,front,engaged,focus,phase,target};
   }
+
   function cloth3d(g,step,key,c,m,h){
     const {prev:a,state:b}=step;
     const {phase,front,back,ring,space}=h;
     const chain=key==='ch',foundation=c==='chain';
     const tube=(pts,shade=mint,r=4.5)=>g.tube(pts,r,shade);
-    const growthAt=key==='hdc'||key==='hdcblo'||key==='sc2tog'?.24:key==='slst'?.53:.34;
-    const growing=step.type==='finish'?phase(growthAt,.66):0;
     const offset=front||back?-23:0;
-    const priorTop=ring?[260,113,17]:space?[266,107,18]:key==='slst'?[262,133,11]:[260,key==='tr'?90:key==='dc'?98:111,13+offset];
+    const priorTop=ring?[260,113,17]:space?[266,107,18]:key==='slst'?[262,133,1]:[260,key==='tr'?90:key==='dc'?98:111,13+offset];
     const origin=chain?[200,123,7]:[priorTop[0],priorTop[1]-10,priorTop[2]+3];
+    // The returning leg joins the front of the same V throughout.
+    // Keep its endpoint away from the bisector between the two legs.
+    if((key==='sc2tog'||key==='scblo')&&c==='row'){
+      origin[1]+=5;origin[2]+=5;
+    }
     const topV=(x,y,z,w,shade)=>tube([[x-w,y+3,z],[x-9,y-4,z-9],[x+9,y-4,z-8],[x+w,y+1,z],[x+9,y+4,z+8],[x-11,y+5,z+9],[x-w,y+3,z]],shade,4.25);
     const link=(x,y,z,shade,k=1)=>tube([[x-8*k,y-14*k,z-5],[x-12*k,y+2*k,z+1],[x,y+16*k,z+4],[x+11*k,y+2*k,z-2],[x+7*k,y-13*k,z+6],[x,y-15*k,z+3],[x-8*k,y-14*k,z-5]],shade,4.5);
     if(chain){
       [143,171,199].forEach((y,i)=>link(200,y,i%2?2:6,mint));
-      if(growing>.04)link(200,126-14*growing,10,berry,growing);
       return {origin};
     }
     function row(x){
-      tube([[x-17,144,-6],[x-22,161,-10],[x-8,183,-10],[x,197,1],[x+9,179,10],[x+15,154,12],[x+18,143,4]],pale,5.2);
+      const flex=key==='inc'&&x===200&&a.posts.length?
+        (b.through.length?(a.through.length?1:phase(0,.4)):a.through.length?1-phase(.48,.84):0):0;
+      tube([[x-17-9*flex,144+7*flex,-6],[x-22-5*flex,161,-10],[x-8,183,-10],[x,197,1],[x+9,179,10],[x+15,154,12],[x+18,143,4]],pale,5.2);
       tube([[x-19,179,-9],[x-13,168,8],[x+8,168,14],[x+20,145,-7]],mint,4.6);
       topV(x,191,0,30,pale);
     }
@@ -947,7 +1177,17 @@ function ring3d(g, step, t, magic) {
           const lift=h.ax.point((cx-h.tip[0])/h.ax.x[0],-11,0);
           const middle=mix(mix(y,138,side>0?gather:0),Math.min(132,lift[1]),scoop);
           const depth=mix(z,Math.max(11,lift[2]),scoop);
-          tube([[x-30,150,0],[x-21,146-8*move,z*.66],[cx-7,middle,depth],[cx+7,middle,depth],[x+21,146-8*move,z*.66],[x+30,150,0]],shade,4.5);
+          const arc=[[x-25,150,side*5.1],[x-20,146-8*move,z*.75],[cx-7,middle,depth],[cx+7,middle,depth],[x+20,146-8*move,z*.75],[x+25,150,side*5.1]];
+          const rise=front&&side>0?(caught?(next?1:1-phase(.38,.62)):next?phase(.34,.58):0):0;
+          if(rise>0){
+            // The lifted front loop must stay on the shaft while the
+            // hook picks up its neighbour. Route the legs on opposite
+            // sides before the tip enters and release after it clears.
+            const center=(cx-h.tip[0])/h.ax.x[0];
+            const eye=[[-14,14,7],[-11,4,15],[-8,-8,13],[-4,-15,5],[4,-15,-5],[8,-8,-13],[11,4,-15],[14,14,-7]];
+            const lifted=eye.map(([d,y,z],i)=>blend(arc[1+(i>>1)],h.ax.point(center+d,y,z),rise));
+            tube([arc[0],...lifted,arc[5]],shade,4.5);
+          }else tube(arc,shade,4.5);
         }
       }
     }
@@ -971,157 +1211,220 @@ function ring3d(g, step, t, magic) {
     if(ring||foundation||space){
       link(priorTop[0],priorTop[1]+14,priorTop[2],prior);
     }else if(key!=='slst')post(priorTop[0],priorTop[1],[260],key==='tr'?3:key==='dc'?2:1,prior);
-    else topV(260,135,13,17,prior);
-    if(!a.posts.length&&(b.partial||a.partial)&&(!b.posts.length||growing<1)){
-      const p=mix(a.partial||0,b.partial||0,growing);
-      if(p>.05)post(200,144-21*p,[200],Math.ceil(p),berry,Math.min(1,p),false);
-    }
-    b.posts.forEach((rec,i)=>{
-      const u=i<a.posts.length?1:growing;
-      if(u<.025)return;
-      const start=i?b.posts[i-1]:null;
-      const from=start?[start.x-15,start.top,12]:origin;
-      const to=blend(from,[rec.x+10,rec.top,14],u);
-      tube([from,add(blend(from,to,.5),[0,5,4]),to],berry,4.3);
-      if(key==='slst'){topV(mix(from[0],200,u),133,13,18*u,rose);return}
-      const feet=key==='inc'?[i?192:208]:front?[170]:key==='sc2tog'?[140,200]:[rec.base];
-      post(rec.x,rec.top,feet,rec.links,berry,u);
-    });
+    else topV(260,135,3,17,prior);
     return {origin};
   }
 
 
+
   function active3d(g,step,key,c,m,h,cloth){
-    const {prev:a,state:b,type}=step;
-    const {ax,tool,seats,phase,ring,space,front,back}=h;
-    const p=cloth.origin;
-    function gate(l){
-      if(l.kind==='pickup'){
-        const x=front?170:key==='inc'?(a.posts.length?192:208):l.x;
-        if(front)return [x,151,21];
-        if(back)return [x,131,-9];
-        return [x,153,0];
-      }
-      if(l.kind==='partial'||l.kind==='done')return [l.x,l.y,key==='ch'?10:14];
-      return null;
+    const {prev:a,state:b,type}=step,{ax,seats,phase,front,back}=h;
+    const p=cloth.origin,lead=seats[0].lead?seats[0]:null;
+    const at=(x)=>[front?170:x,back?133:153,front?20:back?-9:0];
+    const aperture=x=>at(key==='inc'?(a.posts.length?189:214):x);
+    const mixPath=(path,target,w)=>path.map((v,i)=>blend(v,target[i],w));
+    // Every held arc and its cast-off bend own the same thirteen nodes.
+    // As the hook withdraws, the strand itself becomes the next stitch.
+    function fixed(knots,gate=null){
+      const lengths=[0];
+      for(let i=1;i<knots.length;i++)lengths.push(lengths[i-1]+mag(minus(knots[i],knots[i-1])));
+      let j=1;
+      const arc=Array.from({length:13},(_,i)=>{
+        const d=lengths.at(-1)*i/12;
+        while(j+1<knots.length&&lengths[j]<d)j++;
+        return blend(knots[j-1],knots[j],(d-lengths[j-1])/(lengths[j]-lengths[j-1]||1));
+      });
+      return {arc,gate,held:0};
     }
-    const old=seats.filter(s=>!s.lead);
-    const first=old[0],last=seats.at(-1);
-    const base=gate(first.l)||p;
-    const points=[[-78,25,-60],[23,24,-51]];
-    const up=frame(h.tip,h.dir,pi);
-    function arc(s){
+    function anchor(x,y,v){
+      return fixed([[x-10,y+20,v-14],[x-18,y+12,v-9],[x-20,y+4,v+5],
+        [x-10,y+2,v+16],[x+11,y+4,v+14],[x+20,y,v+1],
+        [x+11,y-4,v-9],[x,y-4,v-10],[x-6,y-3,v-9]]);
+    }
+    function foot(gate,x,y){
+      const [fx,fy,z]=gate,d=back?11:16;
+      return fixed([[fx-8,fy-6,z+d+5],[mix(fx,x,.48)-11,mix(fy,y,.5),z+d+9],
+        [x-11,y+4,26],[x-4,y-1,21],[x+8,y+3,21],
+        [mix(fx,x,.48)+11,mix(fy,y,.46),z+d+8],[fx+8,fy-6,z+d+4]],gate);
+    }
+    function body(s){
+      if(key==='ch')return [fixed([[205,101,20],[212,106,14],[210,118,5],
+        [200,122,-3],[190,116,1],[188,104,11],[193,99,22],[198,103,26]])];
+      if(key==='slst')return [fixed([[195,147,19],[187,137,24],[183,128,16],[190,124,6],
+        [204,126,2],[219,131,9],[224,135,17],[231,135,23]],at(200))];
+      if(key==='dc'||key==='tr'){
+        const n=s.posts.length?s.posts[0].links:s.partial;
+        const rows=[];
+        for(let j=n-1;j>=1;j--){
+          const y=123-21*j;
+          rows.push(fixed([[193,y-1,4],[182,y+2,8],[184,y+6,25],
+            [201,y+7,33],[218,y+9,23],[216,y+13,4],[202,y+15,-4]]));
+        }
+        rows.push(foot(at(200),200,125));
+        for(let j=0;j<n;j++){
+          const y=127-21*j;
+          rows.push(fixed([[215,y+9,-14],[221,y+4,1],[218,y+1,26],[207,y+2,39],
+            [189,y,37],[177,y-2,22],[179,y-3,4],[190,y-4,-8],[210,y-5,-7]]));
+        }
+        return rows;
+      }
+      const rows=[];
+      for(let i=s.posts.length-1;i>=0;i--){
+        const r=s.posts[i],x=r.x,y=r.top;
+        if(key==='sc2tog'){
+          rows.push(foot(at(140),156,y+8),foot(at(200),188,y+8));
+        }else{
+          const fx=key==='inc'?(i?189:214):r.base;
+          rows.push(foot(at(fx),x,y+9));
+        }
+        if(key==='hdc'||key==='hdcblo')rows.push(fixed([[214,130,-18],[222,130,1],
+          [218,123,23],[208,123,35],[190,122,35],[179,119,23],[178,119,3],[184,115,-4]]));
+        rows.push(anchor(x,y,21));
+      }
+      return rows;
+    }
+    // Walk the material, including any previous stitch carried by a held
+    // loop. Dropped loops keep their position in this list at every frame.
+    const settled=type==='finish'?body(b):[];
+    const chain=[];
+    let k=0;
+    for(const s of seats){
+      if(s.lead)continue;
+      const stays=b.loops.includes(s.l),ground=stays?null:settled[k];
       const curve=[];
       for(let i=0;i<=12;i++){
         const u=i/12,alpha=.68+(2*pi-1.36)*u;
-        const v=s.off?Math.sin(pi*s.off):0;
-        const r=11.65+v*3+(s.open||0)*9;
-        const running=ax.point(s.pos+(u-.5)*13,Math.cos(alpha)*r,Math.sin(alpha)*r);
-        if(s.lead){
-          // In the groove the working yarn crosses the hook from the far
-          // side to the near side. Slide it up the throat as the loop grows.
-          const theta=2*u-1;
-          // Feed the far leg over the bowl, bending the near leg downward
-          // around the throat as it joins the loops already on the shaft.
-          const guide=m.pull?h.catchAxis:up;
-          const path=guide.point(18+theta*(1.2+7*theta*theta),
-            5.4+(theta<0?6:-11)*theta*theta,theta*(13.6-1.2*theta*theta));
-          const toward=blend(path,running,s.slide);
-          curve.push(toward);
-        }else if(s.off){
-          const dest=gate(seats[0].l)||p;
-          const falling=[dest[0]+(u-.5)*22,dest[1]+4+s.old*3,14+8*Math.cos(u*pi)];
-          curve.push(blend(running,falling,s.off));
-        }else curve.push(running);
+        const r=11.65+(s.open||0)*8;
+        curve.push(ax.point(s.pos+(u-.5)*13,Math.cos(alpha)*r,Math.sin(alpha)*r));
       }
-      return curve;
+      const gate=s.l.kind==='pickup'?aperture(s.l.x):null;
+      const slide=ground?s.off:0;
+      const row={arc:ground?mixPath(curve,ground.arc,slide):curve,gate,held:1-slide};
+      if(key==='slst'&&ground){row.gate=ground.gate;row.thread=phase(.12,.43)}
+      chain.push(row);k++;
+      if(s.l.kind==='done'||s.l.kind==='partial'){
+        const old=body(a);
+        for(const part of old){chain.push(part);k++}
+      }
     }
-    const approach=(q,captured=0)=>add(q,[-56,-31,13+14*captured]);
-    // Form a catch from the strand that is already there. A pulled-up
-    // loop is fed from behind the fabric, a wrap directly from the ball.
-    const feed=first.l.kind==='pickup';
-    const start=feed?add(gate(first.l),[-10,-17,-20]):arc(first)[0];
-    const loose=feed?points.at(-1):approach(start);
-    for(let j=0;j<seats.length;j++){
-      const s=seats[j];
-      if(s.off===1||s.lead&&!s.wound)continue;
-      let via=gate(s.l),how=s.off?1-ease((s.off-.25)/.64):1;
-      const slip=s.lead&&m.pull&&key==='slst';
-      let pickup=s.l.kind==='pickup'||slip;
-      if(s.lead&&m.pull){
-        how=type==='lift'?phase(.16,.46):slip?phase(.1,.33):first.off;
-        if(type==='finish'&&via){
-          const root=key==='slst'?[200,151,5]:base;
-          via=blend(root,via,slip?phase(.61,.92):ease((m.travel-.45)/.55));
+    const pts=[[-78,25,-60],[23,24,-51]];
+    function expand(row){
+      if(!row.gate)return row.arc;
+      const [x,y,z]=row.gate,v=back?10:15;
+      return [[x-9,y-19,z-v-8],[x-7,y,z-v],[x-7,y,z+v],
+        ...row.arc,[x+7,y,z+v],[x+7,y,z-v]];
+    }
+    const approach=(q,captured)=>add(q,[-56,-31,13+14*captured]);
+    const first=chain[0],entry=expand(first)[0];
+    const prep=first.gate&&key!=='slst';
+    const grip=prep?0:a.through.length&&m.insert?1:h.engaged;
+    const loose=blend(prep?pts.at(-1):approach(first.arc[0],0),ax.point(-8,-5,27),grip);
+    const start=prep?blend(loose,entry,.63):loose;
+    const winding=type==='catch'?phase(0,.98):lead?.wound;
+    if(lead){
+      // Swing the strand around the tip before seating it. The feeder and
+      // the stitch leg remain on opposite sides of the lip throughout.
+      const arc=[],w=winding;
+      for(let i=0;i<=12;i++){
+        const u=i/12,theta=2*u-1,alpha=.68+(2*pi-1.36)*u;
+        const swing=m.pull?(pi-h.capture)/(.60*pi):0;
+        const center=pi*(1-.60*swing);
+        const turn=center+theta*(theta<0?1.22-.51*swing:2.06+1.47*swing);
+        const angle=mix(turn,alpha,lead.slide);
+        const x=mix(18+theta*(1.2+7*theta*theta),lead.pos+(u-.5)*13,lead.slide);
+        const r=mix(7+8*Math.abs(theta)**1.3,11.65,lead.slide);
+        const path=ax.point(x,Math.cos(angle)*r,Math.sin(angle)*r);
+        const around=ax.point(-16,Math.cos(angle)*(r+6),Math.sin(angle)*(r+6));
+        const transit=ax.point(-16,12,first.gate?-22:22);
+        const before=blend(start,transit,ease(w/.48));
+        arc.push(blend(blend(before,around,ease((w-.32)/.36)),path,ease((w-.58)/.42)));
+      }
+      const gate=type==='lift'?aperture(lead.l.x):null;
+      const thread=gate?phase(.14,.52):0;
+      chain.unshift({arc,gate,held:1,thread,w});
+    }
+    const init=chain[0],armed=lead?1-lead.slide:0;
+    const pre=approach(init.arc[0],armed);
+    pts.push(lead?blend(blend(loose,pre,winding),pts.at(-1),init.thread):loose);
+    for(let i=0;i<chain.length;i++){
+      const row=chain[i];
+      let path=expand(row);
+      if(row.gate&&row.thread!==undefined&&row.thread<1){
+        const a=row.arc[0],b=row.arc.at(-1);
+        const u=row.thread;
+        path=mixPath([a,a,a,...row.arc,b,b],path,u);
+        const sweep=Math.sin(u*pi);
+        if(key==='slst')for(let j=0;j<3;j++)path[j]=add(path[j],scale(ax.y,16*sweep));
+        if(i===0){
+          for(const j of [0,1,2,16,17]){
+            const entering=j<3,d=minus(path[j],h.tip);
+            const x=dot(d,ax.x),y=dot(d,ax.y),z=dot(d,ax.z);
+            path[j]=ax.point(x-(entering?21:16)*sweep,y+12*sweep,z+(entering?6:-6)*sweep);
+          }
         }
       }
-      let section=arc(s);
-      const winding=s.lead&&s.wound<1;
-      if(winding){
-        // Move the working strand up the far side, over the crown and
-        // into the bowl. Do not interpolate across the hook axis.
-        section=section.map((q,i)=>{
-          const f=i/12,w=s.wound;
-          const from=blend(loose,start,.77*f);
-          const high=ax.point(12+14*f,-18-4*(1-f),-15-7*f);
-          return blend(blend(from,high,ease(w/.49)),q,ease((w-.26)/.74));
-        });
+      if((type==='lift'||key==='slst')&&row.gate&&row.thread!==undefined){
+        const u=row.thread*(1-phase(.64,.87));
+        path.splice(3,0,blend(path[3],ax.point(-10,15,11),u));
       }
-      const head=section[0],end=section.at(-1);
-      const turn=slip?how*(1-phase(.53,.78)):how;
-      if(via&&pickup&&turn>0){
-        const [x,y,z]=via;
-        const v=pickup?(back?9:13):8;
-        const leg=[[x-10,y-17,z-v-7],[x-7,y,z-v],[x-7,y+1,z+v]];
-        leg.forEach((d,i)=>points.push(blend(i===0?approach(head,s.lead?1-s.slide:0):head,d,turn)));
-        points.push(blend(head,blend([x-7,y,z+v],head,.58),turn));
-      }else if(j===0||j===1&&seats[0].lead&&!seats[0].wound){
-        const entry=approach(head,s.lead?1-s.slide:0);
-        points.push(winding?blend(loose,entry,s.wound):entry);
-      }else{
-        const avg=blend(points.at(-1),head,.52);
+      if(!i){
+        const f=lead?(lead.thread||lead.slide):1;
+        const base=blend(pts.at(-1),path[0],row.gate?.63:0);
+        pts.push(blend(path[0],base,f),blend(path[0],blend(base,path[0],.5),f));
+      }
+      if(i){
+        const prev=chain[i-1],avg=blend(pts.at(-1),path[0],.5);
         const d=minus(avg,h.tip),l=dot(d,ax.x);
-        const around=ax.point(l,Math.max(12,dot(d,ax.y)+4),0);
-        points.push(j===1&&seats[0].lead?blend(avg,around,seats[0].wound):around);
+        const around=ax.point(l,Math.max(14,dot(d,ax.y)+3),0);
+        const contact=(1-(prev.thread??(prev.gate?1:0)))*(1-(row.thread??(row.gate?1:0)));
+        const strength=prev.held*row.held*(prev.w??1)*contact;
+        pts.push(blend(avg,around,strength));
       }
-      points.push(...section);
-      if(via&&how>0){
-        const [x,y,z]=via;
-        const v=pickup?(back?9:13):8;
-        points.push(blend(end,[x+7,y+2,z+v],how));
-        if(pickup&&s!==last&&turn>0)points.push(blend(end,[x+7,y+4,z-v],turn));
-      }else if(s===last){
-        points.push(add(blend(end,p,.52),[3,-7,12]),add(p,[3,-4,10]),p);
-      }
+      pts.push(...path);
     }
-    g.tube(points,4.55,rose,'yarn',true);
+    const end=pts.at(-1);
+    const held=chain.at(-1).held,delta=minus(end,h.tip);
+    const low=ax.point(dot(delta,ax.x)+1,15,-14);
+    pts.push(blend(add(blend(end,p,.52),[3,-7,12]),low,held),blend(add(p,[3,-4,10]),add(p,[5,2,-8]),held),p);
+    pts[1]=blend(pts[0],pts[2],.54);
+    g.tube(pts,4.55,rose,'yarn',true);
     g.hook(h.tip,h.dir,h.roll);
   }
   function createGeometry(g,step,t,key,context,m){
     g.clear();
-    if(step.type==='ring'){
+    function capture(u,live){
       const parts=[];
-      ring3d({tube:(...args)=>parts.push(args),hook:(...args)=>g.hook(...args)},step,t,key==='magic');
-      for(const [i,args] of parts.entries())g.tube(...args,'yarn',i===parts.length-1);
-      // Before insertion, centre close-ups on the yarn crossing itself.
-      const stage=step.state.stage;
-      if(stage<2&&g.focus)g.focus=blend([185,83,-4],g.focus,stage===0?0:ease((t-.12)/.39));
+      const batch=live&&!g.solve?g:{
+        tube:(...args)=>parts.push(args),
+        hook:(tip,dir,roll)=>live?g.hook(tip,dir,roll):g.guard(tip,frame(tip,dir,roll))
+      };
+      if(step.type==='ring'){
+        const yarn=[];
+        ring3d({tube:(...args)=>yarn.push(args),hook:(...args)=>batch.hook(...args)},step,u,key==='magic');
+        for(const [i,args] of yarn.entries())batch.tube(...args,'yarn',i===yarn.length-1);
+        const stage=step.state.stage;
+        if(live&&stage<2&&g.focus)g.focus=blend([185,83,-4],g.focus,stage===0?0:ease((u-.12)/.39));
+      }else{
+        const motion=live?m:m.sample(u),h=pose3d(step,u,key,context,motion);
+        g.guard(h.tip,h.tool);
+        const cloth=cloth3d(batch,step,key,context,motion,h);
+        active3d(batch,step,key,context,motion,h,cloth);
+      }
+      return parts;
     }
-    else{
-      const h=pose3d(step,t,key,context,m);
-      g.guard(h.tip,h.tool);
-      const cloth=cloth3d(g,step,key,context,m,h);
-      active3d(g,step,key,context,m,h,cloth);
+    const sections=capture(t,true);
+    if(g.solve){
+      const id=[key,context,step.type,step.state.stage,step.prev.target,step.state.target,step.prev.partial,
+        step.prev.posts.length,step.prev.loops.map(l=>l.id),step.prev.through,step.state.through].join('/');
+      g.solve(sections,id,t,step.type==='ring'||m?.sample?u=>capture(u,false):null,step.state.stage===4?68:36);
     }
   }
-
-
   // Reproject the current mesh during inspection. Camera movement does not
   // advance the lesson or restart a step.
   window.createLoopOrbit=function(canvas,onInspect,onChange,onFailure){
     const home=()=>({yaw:-.23,pitch:.34,zoom:1,dx:0,dy:0});
     const presets={front:[0,0],top:[0,pi/2],side:[pi/2,.05],back:[pi,0]};
-    let cam=home(),name='home',left=false,disposed=false,ready=false,drawFrame=0;
+    let flat=false,cam=home(),name='home',left=false,disposed=false,ready=false,drawFrame=0;
     let gpu;
     try{gpu=hardware3d(canvas)}catch{
       const replacement=canvas.cloneNode(false);
@@ -1140,7 +1443,8 @@ function ring3d(g, step, t, magic) {
       const W=Math.max(1,Math.round(w*resolution)),H=Math.max(1,Math.round(h*resolution));
       if(W!==canvas.width||H!==canvas.height){canvas.width=W;canvas.height=H}
       cam.target=cam.tracking?g.focus:null;
-      renderer.draw(g.data,g.indices,camera3d(W,H,cam,left),dirty);
+      const view=flat?{yaw:0,pitch:.06,zoom:1,dx:0,dy:0}:cam;
+      renderer.draw(g.data,g.indices,camera3d(W,H,view,left),dirty);
     }
     function repaint(){
       if(disposed||drawFrame)return;
@@ -1174,7 +1478,7 @@ function ring3d(g, step, t, magic) {
       return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))];
     }
     listen('pointerdown',e=>{
-      if(e.button!==0||active.size>=2)return;
+      if(flat||e.button!==0||active.size>=2)return;
       canvas.setPointerCapture(e.pointerId);active.set(e.pointerId,coords(e));
       canvas.classList.add('lt-grab');onInspect();
     });
@@ -1193,12 +1497,14 @@ function ring3d(g, step, t, magic) {
     function stop(e){active.delete(e.pointerId);if(!active.size)canvas.classList.remove('lt-grab')}
     for(const event of ['pointerup','pointercancel','lostpointercapture'])listen(event,stop);
     listen('wheel',e=>{
+      if(flat)return;
       e.preventDefault();
       onInspect();
       const [x,y]=coords(e);
       zoomBy(Math.exp(-e.deltaY*(e.deltaMode ? .046 : .002)),x/canvas.clientWidth,y/canvas.clientHeight);
     },{passive:false});
     listen('keydown',e=>{
+      if(flat)return;
       const delta=e.shiftKey ? .06 : pi/12;
       const deltaMap={ArrowLeft:[-delta,0],ArrowRight:[delta,0],ArrowUp:[0,delta],ArrowDown:[0,-delta]};
       if(!Object.hasOwn(deltaMap,e.key)&&!['+','=','-','Home','0'].includes(e.key))return;
@@ -1217,6 +1523,7 @@ function ring3d(g, step, t, magic) {
         createGeometry(g,step,t,key,context,m);
         ready=true;draw(true);
       },
+      flat(value){flat=value;active.clear();canvas.classList.remove('lt-grab')},
       hand(value){if(value!==left){left=value;repaint()}},
       preset,zoomBy,
       follow(){

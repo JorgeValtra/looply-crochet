@@ -393,7 +393,7 @@
       const l=b.catch?{kind:'hook',id:-1}:b.loops[0];
       seats.unshift({l,x,y:shaft(x),off:0,wound,slide,lead:true,old:-1});
     }
-    return {p,shaft,roll,seats,sweep,settle,phase,travel,insert,pull,seat,startX:start[0],startY:start[1],startSlope:Math.tan(start[2]*Math.PI/180)};
+    return {sample:u=>stitchMotion(step,u,opts),p,shaft,roll,seats,sweep,settle,phase,travel,insert,pull,seat,startX:start[0],startY:start[1],startSlope:Math.tan(start[2]*Math.PI/180)};
   }
   // Two anchored curves form a stitch V. Raise the captured bar only over
   // the part of the hook inside it. No translucent overlays swap depth.
@@ -687,7 +687,7 @@
     const steps=lessonPlan(key,context),uid='lpStitch'+(++sequence);
     const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let left=!!leftHanded,current=0,playing=!reduced,auto=playing,slow=false,removed=false;
-    let frame=0,timeout=0,progress=reduced?1:0;
+    let frame=0,timeout=0,progress=reduced?1:0,changingShot=false;
     el.innerHTML=`<section class="lesson-tool" aria-label="${labels[key]} tutorial">
     <style>
       .lesson-tool {color:#432c31;line-height:1.45;width:100%;max-width:100%;text-align:left}
@@ -727,6 +727,7 @@
       .lesson-tool .lt-view{position:relative}
       .lesson-tool .lt-canvas{width:100%;display:block;height:clamp(205px,32dvh,320px);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
       .lesson-tool .lt-canvas.lt-grab{cursor:grabbing}
+      .lesson-tool .lt-flat .lt-canvas{cursor:default;touch-action:auto;pointer-events:none}
       .lesson-tool .lt-canvas:focus-visible{outline:2px solid #216d6b;outline-offset:-3px}
       .lesson-tool .lt-follow{position:absolute;top:8px;left:9px;min-height:34px;padding:4px 10px;background:#fffffff2;font-size:.79rem;box-shadow:0 2px 5px #52243a0b}
       .lesson-tool button.lt-follow[aria-pressed=true]:enabled{background:#215f59;color:white;border-color:#215f59}
@@ -778,6 +779,7 @@
         <button type="button" class="lt-three" aria-label="3D model" aria-pressed="true">3D</button>
         <button type="button" class="lt-two" aria-label="2D diagram" aria-pressed="false">2D</button>
       </div><button type="button" class="lt-hand"></button></div>
+      <div class="lt-stage">
       <div class="lt-orbit" hidden>
         <div class="lt-view">
           <canvas class="lt-canvas" tabindex="0" role="img" aria-label="${labels[key]} in 3D. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Home resets the view."></canvas>
@@ -795,6 +797,7 @@
       <svg class="lt-image" viewBox="0 0 400 210" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${labels[key]} animated diagram">
         ${definitions(uid)}<g class="lt-scene"></g>
       </svg>
+      </div>
       <div class="lt-hint"></div>
       <div class="lt-tools">
         <button class="lt-repeat" type="button" title="Replay this step" aria-label="Replay this step">${icon('repeat')}</button>
@@ -815,15 +818,24 @@
     const range=get('range'),rate=get('speed'),repeat=get('repeat'),external=get('external');
 
     let orbit=null,three=false;
-    const mode=get('mode'),model=get('orbit'),diagram=get('image');
+    const mode=get('mode'),model=get('orbit'),diagram=get('image'),stage=get('stage');
     const angles=['front','top','side','back'];
     function inspect(){
       if(playing){cancel();playing=auto=false;control()}
     }
     function view3d(){
       if(!orbit)return;
-      model.hidden=!three;
-      diagram.toggleAttribute('hidden',three);
+      // Both views use the same solved strand positions at the same time.
+      const shared=typeof orbit.flat==='function';
+      const flat=shared&&!three;
+      model.hidden=!(three||shared);
+      diagram.toggleAttribute('hidden',!model.hidden);
+      model.classList.toggle('lt-flat',flat);
+      for(const control of ['follow','zoom','angles'])get(control).hidden=flat;
+      const canvas=get('canvas');
+      canvas.tabIndex=flat?-1:0;
+      canvas.setAttribute('aria-label',flat?labels[key]+' animated diagram':labels[key]+' in 3D. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Home resets the view.');
+      if(shared)orbit.flat(flat);
       get('three').setAttribute('aria-pressed',String(three));
       get('two').setAttribute('aria-pressed',String(!three));
     }
@@ -887,6 +899,11 @@
     function cancel(){
       cancelAnimationFrame(frame);
       clearTimeout(timeout);
+      if(changingShot){
+        changingShot=false;
+        stage.style.opacity='';
+        if(!removed)draw();
+      }
     }
     function label(){
       const step=steps[current];
@@ -899,7 +916,7 @@
     function draw(){
       const step=steps[current];
       const k=step.demo?'sc':key,c=step.demo?'ring':context,t=ease(progress);
-      if(three){
+      if(orbit&&(three||typeof orbit.flat==='function')){
         try{
           const m=step.type==='ring'?null:stitchMotion(step,t,motionOptions(k,c));
           orbit.set(step,t,k,c,m,left);
@@ -910,26 +927,75 @@
     }
     function settle(){
       if(!auto||done()){playing=false;control();return}
-      timeout=setTimeout(()=>{
+      const hold=Math.max(2300,steps[current].text.length*28)*(slow?1.35:1);
+      function advance(){
         if(!playing||removed||el.isConnected===false)return;
-        current++;progress=0;label();run();
-      },Math.max(2300,steps[current].text.length*28)*(slow?1.35:1));
+        if(window.document?.hidden){timeout=setTimeout(advance,hold);return}
+        moveTo(current+1,true,true);
+      }
+      timeout=setTimeout(advance,hold);
     }
-    function run(){
+    function moveTo(index,animate,continuous){
       cancel();
-      const started=performance.now(),from=progress,duration=slow?3800:1900;
-      let last=started;
+      const cut=!reduced&&key==='magic'&&!!steps[current].demo!==!!steps[index].demo;
+      current=index;progress=animate?0:1;playing=animate;auto=continuous;
+      label();run(cut);
+    }
+    function duration(step){
+      if(step.type==='ring')return [2900,3200,3600,4350,6800,3650][step.state.stage];
+      if(step.type==='finish')return key==='slst'||step.prev.loops.length>2?3800:3400;
+      if(step.type==='lift')return key==='dec'?5800:3800;
+      if(step.type==='catch'||step.type==='wrap')return 3200;
+      return 3000;
+    }
+    function run(cut=false){
+      cancel();
+      const length=duration(steps[current]);
+      let last=performance.now();
+      // Advance only by time the player can display. A late frame or a
+      // suspended tab must not skip the instant that a loop clears the tip.
       function tick(now){
         if(removed||!playing)return;
-        if(now-last>=30){
-          progress=Math.min(1,from+Math.max(0,now-started)/duration);
-          draw();last=now;
+        const elapsed=now-last;
+        if(elapsed>=11){
+          last=now;
+          if(!window.document?.hidden){
+            progress=Math.min(1,progress+Math.min(1000/60,elapsed)/(length*(slow?2:1)));
+            draw();
+          }
         }
         if(progress<1)frame=requestAnimationFrame(tick);
         else settle();
       }
-      draw();control();
-      if(playing)frame=requestAnimationFrame(tick);
+      control();
+      if(!cut){
+        draw();
+        if(playing)frame=requestAnimationFrame(tick);
+        return;
+      }
+      // A close-up and an overhead view have different yarn layouts.
+      // Change the model only while the outgoing shot is fully faded.
+      changingShot=true;
+      let elapsed=0;
+      function dissolve(now){
+        if(removed||!changingShot)return;
+        const previous=elapsed;
+        if(!window.document?.hidden)elapsed+=Math.min(36,Math.max(0,now-last));
+        last=now;
+        if(elapsed<150)stage.style.opacity=String(1-ease(elapsed/150));
+        else if(previous<150){
+          stage.style.opacity='0';
+          draw();
+        }else if(elapsed<330)stage.style.opacity=String(ease((elapsed-150)/180));
+        else{
+          stage.style.opacity='';
+          changingShot=false;
+          if(playing)frame=requestAnimationFrame(tick);
+          return;
+        }
+        frame=requestAnimationFrame(dissolve);
+      }
+      frame=requestAnimationFrame(dissolve);
     }
     function syncHand(e){
       left=e.detail;mirror();
@@ -944,22 +1010,21 @@
     };
     window.addEventListener?.('looply-hand',syncHand);
     function seek(delta,animate=!reduced){
-      current=Math.min(steps.length-1,Math.max(0,current+delta));
-      playing=animate;auto=false;progress=animate?0:1;
-      label();run();
+      moveTo(Math.min(steps.length-1,Math.max(0,current+delta)),animate,false);
     }
     prev.onclick=()=>seek(-1);
     next.onclick=()=>seek(1);
     repeat.onclick=()=>seek(0,true);
-    rate.onclick=()=>{slow=!slow;control();if(playing&&progress<1)run()};
+    rate.onclick=()=>{slow=!slow;control()};
     range.oninput=()=>{
+      const requested=clamp(Number(range.value)/1000);
       cancel();playing=auto=false;
-      progress=clamp(Number(range.value)/1000);draw();control();
+      progress=requested;draw();control();
     };
     play.onclick=()=>{
       if(playing){cancel();playing=auto=false;control();return;}
-      if(done()){current=0;progress=0}
-      else if(progress===1){current++;progress=0}
+      if(done())return moveTo(0,true,true);
+      if(progress===1)return moveTo(current+1,true,true);
       auto=playing=true;label();run();
     };
     label();run();
