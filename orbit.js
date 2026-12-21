@@ -311,29 +311,95 @@
       result.hex=s.hex;result.live=s.live;result.inv=s.inv;result.closed=s.closed;
       return result;
     }
+
+
+    // Keep the physical line through the previous contact, even when the
+    // stitch guide gains or loses points as yarn feeds through the hook.
+    // Carry yarn in contact with a rising shaft transversely. Axial motion
+    // stays free so the old loop can slide and the nose can exit.
+    function carry(q,prev){
+      const before=frame(prev.tip,prev.ax.x),after=frame(guard.tip,guard.ax.x);
+      for(let i=0;i<q.length;i++){
+        const p=q[i],a=minus(p,prev.tip),b=minus(p,guard.tip);
+        const x=dot(a,before.x),u=dot(b,after.x);
+        if(x<0||u<0)continue;
+        const y=dot(a,before.y),z=dot(a,before.z),radius=Math.hypot(y,z);
+        if(radius>28)continue;
+        const weight=ease(Math.min(x,u)/14)*ease((28-radius)/15);
+        q[i]=blend(p,after.point(u,y,z),weight);
+      }
+    }
+    function advance(sections,prior,prev,speed){
+      const list=sections.map(a=>guide(...a)).filter(Boolean);
+      const threads=list.map((s,k)=>{
+        const old=prior[k],v=old.q;
+        const size=s.live?3.85:4.8;
+        const q=[];
+        let distance=0;
+        for(let i=1;i<v.length;i++)distance+=mag(minus(v[i],v[i-1]));
+        const spacing=size*Math.max(.95,Math.min(1.075,distance/(s.rest*(s.q.length-1))));
+        let gap=0;
+        for(let i=0;i<v.length-1;i++){
+          const a=v[i],b=v[i+1],len=mag(minus(b,a));
+          while(gap<len){q.push(blend(a,b,gap/len));gap+=spacing}
+          gap-=len;
+        }
+        if(gap>spacing*.78&&q.length>2)q.pop();
+        q.push(v.at(-1).slice());
+        if(prev)carry(q,prev);
+        const n=q.length-1,m=s.q.length-1;
+        const index=new Float64Array(q.length),count=new Float64Array(q.length);
+        for(const [i,j] of match(q,s.q)){index[i]+=j;count[i]++}
+        for(let i=0;i<=n;i++)index[i]=index[i]/(count[i]||1);
+        index[0]=0;index[n]=m;
+        for(let k=0;k<2;k++){
+          let prior=0;
+          for(let j=1;j<n;j++){
+            const x=index[j];index[j]=(prior+x*2+index[j+1])*.25;prior=x;
+          }
+        }
+        const goal=q.map((p,j)=>{
+          const u=mix(index[j],m*j/n,.055),i=Math.min(m-1,Math.floor(u));
+          return blend(s.q[i],s.q[i+1],u-i);
+        });
+        const line=strand(q,s.r);
+        return Object.assign(line,{goal,rest:size,moving:true,speed,hex:s.hex,live:s.live,inv:s.inv,closed:s.closed});
+      });
+      settle(threads,0,16);
+      return threads.map(({q,hex,live,r,closed,inv})=>({q,hex,live,r,closed,inv}));
+    }
     let bank=null;
+    const history=new Map();
+    function fillFrames(b,end){
+      const {frames,sample,steps}=b;
+      while(frames.length<=end){
+        const n=frames.length,sections=sample(n/steps);
+        const lift=sample.tallLift&&n>steps*.46;
+        const list=n?advance(sections,frames[n-1],lift?b.hook:null,sample.speed):history.get(sample.start)||equilibrium(sections);
+        b.hook=guard;frames.push(list);
+        if(n===steps)history.set(sample.end,list);
+      }
+    }
     function timeline(id,t,sample,steps){
-      if(!bank||bank.id!==id)bank={id,frames:new Map(),tracks:new Map()};
+      const saved=guard;
+      if(sample.continuous)steps=62;
+      if(!bank||bank.id!==id){
+        // A tap on Next mid-animation must land on the same physical pose
+        // as playing the step through, even after stepping backward.
+        if(bank&&bank.sample.continuous&&bank.sample.end===sample.start){
+          fillFrames(bank,bank.steps);
+        }
+        bank={id,frames:[],tracks:new Map(),sample,steps};
+      }
       const {frames,tracks}=bank;
       const value=clamp(t)*steps,index=Math.min(steps-1,Math.floor(value));
-      const get=i=>{
-        if(!frames.has(i)){
-          const saved=guard;
-          const parts=sample(i/steps);
-          const list=equilibrium(parts);
-          guard=saved;
-          frames.set(i,list);
-        }
-        return frames.get(i);
-      };
-      for(const i of frames.keys())if(Math.abs(index-i)>4)frames.delete(i);
-      for(const i of tracks.keys())if(Math.abs(index-i)>4)tracks.delete(i);
-      const a=get(index),b=get(index+1);
+      if(sample.continuous)fillFrames(bank,index+1);
+      else for(let i=index;i<=index+1;i++)if(!frames[i])frames[i]=equilibrium(sample(i/steps));
+      guard=saved;
+      const a=frames[index],b=frames[index+1];
       if(!tracks.has(index))tracks.set(index,a.map((s,k)=>match(s.q,b[k].q)));
       const link=tracks.get(index);
       const threads=a.map((s,k)=>interpolate(s,b[k],link[k],value-index));
-      // Enforce contact at the displayed instant too. Straight blending
-      // alone could let a strand tunnel through the hook between poses.
       settle(threads,7,10);
       return threads;
     }
@@ -399,12 +465,12 @@
     }
     function tension(s,iter){
       const {q,goal,rest}=s;
-      const spring=iter<5?.075:.012;
-      const bend=iter<4?.28:iter<7?.16:.066;
+      const spring=s.moving?(iter<11?.23:.055):iter<5?.075:.012;
+      const bend=s.moving?.13:iter<4?.28:iter<7?.16:.066;
       for(let i=0;i<q.length;i++){
         const p=q[i],a=q[i-1],b=q[i+1],target=goal[i];
         for(let j=0;j<3;j++){
-          p[j]+=(target[j]-p[j])*spring;
+          const stretch=(target[j]-p[j])*spring;p[j]+=s.moving?Math.max(-s.speed,Math.min(s.speed,stretch)):stretch;
           if(a&&b)p[j]+=((a[j]+b[j])*.5-p[j])*bend;
         }
         if(!a)continue;
@@ -1068,7 +1134,7 @@ function ring3d(g, step, t, magic) {
     const focus=front?[target,126,13]:back?[target,129,-11]:both?[target,141,0]:[target,147,0];
     const slope=front?[1,.03,.26]:back?[1,-.02,1.87]:ring||space?[1,.57,1.08]:[1,.27,2.65];
     const loaded=x=>minus([x,focus[1],focus[2]],scale(slope,front?47:both?28:back?35:53));
-    const near=front?(second?[target+26,151,30]:[target+8,159,40]):back?[target+3,129,2]:both?[target+14,145,36]:[target+4,163,36];
+    const near=front?(second?[target+26,151,30]:[target+8,159,40]):back?[target+3,129,2]:both?[target+14,145,36]:[target+4,163,ring?51:36];
     const base=[m.p[0],m.p[1],29],rest=[1,Math.tan(m.p[2]*pi/180),.064];
     let tip=base,dir=rest,engaged=0;
     if(ins){
@@ -1085,11 +1151,18 @@ function ring3d(g, step, t, magic) {
       const out=front?[212,161,39]:back?[target+3,129,2]:both?[target+15,145,39]:[target+9,161,39];
       tip=blend(blend(loaded(target),out,retreat),base,rise);
       dir=blend(blend(slope,[1,-.15,.1],split?phase(.38,.66):retreat),rest,rise);
+      if(ring&&key==='sc')tip[1]+=15*phase(.03,.24)*(1-phase(.39,.60));
       engaged=1-retreat;
     }else if(a.through.length){
       const rock=Math.sin(pi*t);
       tip=add(loaded(target),[-5*rock,4*rock,-4*rock]);
       dir=add(slope,[0,-.04*rock,.035*rock]);engaged=1;
+    }
+    if(key==='slst'&&exit){
+      const draw=phase(0,.31),level=phase(.27,.49),pass=phase(.47,.72),rise=phase(.72,1);
+      tip=blend(blend(loaded(target),ring?[220,160,23]:[209,150,26],draw),[185,104,58],level);
+      tip=blend(add(tip,[76*pass,0,0]),base,rise);
+      dir=blend(blend(slope,[1,0,0],level),rest,rise);
     }
     if(split&&(ins||exit))tip[2]+=34*(ins?phase(0,.26)*(1-phase(.46,.68)):phase(.34,.63)*(1-phase(.83,1)));
     // Rotate the groove toward the viewer for the draw, then let the loop
@@ -1102,11 +1175,12 @@ function ring3d(g, step, t, magic) {
     const seats=m.seats.map(s=>{
       let pos=s.x-m.p[0];
       if(!s.lead){
-        const held=front?(a.through.length===2||second?146:86):both?112:108;
+        const held=front?(a.through.length===2||second?146:86):both?112:ring?122:108;
         let slot=held+24*s.old;
         if(second)slot=mix(86,146,engaged);
         if(second||a.through.length&&b.through.length)pos=slot;
         else if(ins||exit)pos=mix(pos,slot,engaged);
+        if(ring&&ins)pos-=13*phase(.01,.21)*(1-phase(.56,.86));
       }else pos=mix(18,52,s.slide);
       if(!s.lead&&m.pull&&!b.loops.includes(s.l)){
         // Leave the old loop on the shaft until the groove, lip and nose
@@ -1130,13 +1204,18 @@ function ring3d(g, step, t, magic) {
     const {phase,front,back,ring,space}=h;
     const chain=key==='ch',foundation=c==='chain';
     const tube=(pts,shade=mint,r=4.5)=>g.tube(pts,r,shade);
-    const offset=front||back?-23:0;
-    const priorTop=ring?[260,113,17]:space?[266,107,18]:key==='slst'?[262,133,1]:[260,key==='tr'?90:key==='dc'?98:111,13+offset];
+    // Lean the previous stitch away from the hook while the old loop
+    // travels along the shaft. Its foot stays in the same row.
+    const prevPost=c==='row'&&!chain&&key!=='slst';
+    const offset=prevPost?(front?-34:back?-45:-25):front||back?-23:0;
+    const priorTop=ring?[273,117,5]:space?[266,107,18]:key==='slst'?[262,133,1]:[260,key==='tr'?90:key==='dc'?98:111,13+offset];
     const origin=chain?[200,123,7]:[priorTop[0],priorTop[1]-10,priorTop[2]+3];
     // The returning leg joins the front of the same V throughout.
     // Keep its endpoint away from the bisector between the two legs.
-    if((key==='sc2tog'||key==='scblo')&&c==='row'){
-      origin[1]+=5;origin[2]+=5;
+    if(prevPost){
+      origin[0]-=back?13:18;
+      origin[1]+=5;
+      origin[2]+=back?12:15;
     }
     const topV=(x,y,z,w,shade)=>tube([[x-w,y+3,z],[x-9,y-4,z-9],[x+9,y-4,z-8],[x+w,y+1,z],[x+9,y+4,z+8],[x-11,y+5,z+9],[x-w,y+3,z]],shade,4.25);
     const link=(x,y,z,shade,k=1)=>tube([[x-8*k,y-14*k,z-5],[x-12*k,y+2*k,z+1],[x,y+16*k,z+4],[x+11*k,y+2*k,z-2],[x+7*k,y-13*k,z+6],[x,y-15*k,z+3],[x-8*k,y-14*k,z-5]],shade,4.5);
@@ -1154,10 +1233,10 @@ function ring3d(g, step, t, magic) {
     if(ring){
       const curve=[[286,162,6],[267,187,14],[207,197,14],[142,190,10],[113,166,0],[132,142,-5],[200,124,-9],[258,133,-3],[286,162,6]];
       tube(curve,mint);
-      tube([[55,179,19],[90,170,17],[132,150,7],[200,134,2],[255,142,5],[284,165,9]],teal);
+      tube([[55,179,19],[90,170,17],[132,150,7],[200,134,2],[255,142,5],[270,150,9],[279,165,17]],teal);
     }else if(space){
       for(const x of [80,132,268,320]){row(x);topV(x,143,0,27,mint)}
-      topV(174,129,-1,26,teal);topV(226,129,1,26,teal);
+      topV(164,129,-1,20,teal);topV(236,129,1,20,teal);
       tube([[132,188,0],[169,200,2],[231,200,0],[268,188,-1]],pale);
     }else{
       for(const x of [80,140,200,260,320]){
@@ -1197,7 +1276,7 @@ function ring3d(g, step, t, magic) {
       const ty=mix(fy,y,f);
       for(const fx of feet){
         const cx=mix(fx,x,f);
-        const z=back?-6:front?20:2;
+        const z=back?-6:front?-2:2;
         tube([[cx-10,ty,12+tilt],[mix(cx,fx,.52)-10,mix(ty,fy,.5),z-17+.5*tilt],[fx-6,fy-1,z-17],[fx,fy+4,z],[fx+7,fy,z+17],[mix(cx,fx,.52)+12,mix(ty,fy,.55),z+21+.5*tilt],[cx+10,ty,15+tilt]],shade,4.6);
       }
       for(let j=0;j<n;j++){
@@ -1208,7 +1287,13 @@ function ring3d(g, step, t, magic) {
       }
       if(cap)topV(x,ty,13+tilt,22*f,shade);
     }
-    if(ring||foundation||space){
+    if(ring){
+      // The securing chain wraps around the ring and its tail, behind
+      // the hook's approach. Keep the two legs out of the entry opening.
+      tube([[273,116,8],[276,127,15],[273,148,20],[268,158,14],
+        [262,159,2],[260,149,-10],[261,134,-15],[266,120,-11],
+        [272,115,-4],[273,116,8]],prior);
+    }else if(foundation||space){
       link(priorTop[0],priorTop[1]+14,priorTop[2],prior);
     }else if(key!=='slst')post(priorTop[0],priorTop[1],[260],key==='tr'?3:key==='dc'?2:1,prior);
     else topV(260,135,3,17,prior);
@@ -1302,12 +1387,67 @@ function ring3d(g, step, t, magic) {
       const row={arc:ground?mixPath(curve,ground.arc,slide):curve,gate,held:1-slide};
       if(key==='slst'&&ground){row.gate=ground.gate;row.thread=phase(.12,.43)}
       chain.push(row);k++;
-      if(s.l.kind==='done'||s.l.kind==='partial'){
+      if((s.l.kind==='done'||s.l.kind==='partial')&&key!=='inc'){
         const old=body(a);
         for(const part of old){chain.push(part);k++}
       }
     }
     const pts=[[-78,25,-60],[23,24,-51]];
+    // Keep one continuous strand from the feeder to the old loop.
+    if(key==='slst'){
+      const ring=h.ring,draw=type==='finish',catching=type==='catch';
+      const u=draw?phase(0,.31):0,level=draw?phase(.27,.49):0;
+      const pass=draw?phase(.47,.72):0,rise=draw?phase(.72,1):0;
+      const grip=draw||catching?1:phase(.19,.48);
+      const slot=draw?mix(mix(ring?122:112,44,u),48,level)-76*pass:seats.at(-1).pos;
+      const start=ax.point(slot,0,0);
+      const end=blend([233,104,58],[214,121,36],rise);
+      const seat=frame(blend(start,end,level),blend(ax.x,[Math.cos(rise*1.45),-Math.sin(rise*1.45),0],rise));
+      const radius=mix(11.65,22,level)-9*rise;
+      const loop=[];
+      for(let i=0;i<=12;i++){
+        const v=i/12,a=.68+(2*pi-1.36)*v;
+        loop.push(seat.point((v-.5)*13,Math.cos(a)*radius,Math.sin(a)*radius));
+      }
+      const winding=catching?phase(0,.98):draw?1:0;
+      const loose=blend(add(loop[0],[-56,-31,13]),[110,84,-36],grip);
+      if(lead){
+        const arc=[];
+        for(let i=0;i<=12;i++){
+          const v=i/12,theta=2*v-1;
+          const angle=mix(pi+theta*(theta<0?1.22:2.06),.68+(2*pi-1.36)*v,lead.slide);
+          const x=mix(18+theta*(1.2+7*theta*theta),lead.pos+(v-.5)*13,lead.slide);
+          const r=mix(7+8*Math.abs(theta)**1.3,11.65,lead.slide);
+          const path=ax.point(x,Math.cos(angle)*r,Math.sin(angle)*r);
+          const around=ax.point(-16,Math.cos(angle)*(r+6),Math.sin(angle)*(r+6));
+          const before=blend(loose,ax.point(-16,12,22),ease(winding/.48));
+          arc.push(blend(blend(before,around,ease((winding-.32)/.36)),path,ease((winding-.58)/.42)));
+        }
+        const entry=draw?phase(.08,.28):0;
+        const gateY=ring?162:151;
+        const notch=(sgn,pt)=>{
+          const k=sgn>0?1:-1;
+          const a=blend(pt,[200-8*k,gateY-21,-31],entry);
+          const b=blend(pt,[200-8*k,gateY,-15],entry);
+          const c=blend(pt,[200-8*k,gateY,15],entry);
+          const d=blend(pt,blend([200-7*k,gateY,32],seat.point(-27,9,8*k),level),entry);
+          return [a,b,c,d,blend(pt,seat.point(0,9,8*k),pass)];
+        };
+        pts.push(blend(blend(loose,add(arc[0],[-56,-31,27]),winding),[122,78,-47],entry));
+        pts.push(...notch(1,arc[0]),...arc,...notch(-1,arc.at(-1)).reverse());
+        pts.push(blend(pts.at(-1),ax.point(-14,-12,-26),(draw?1:phase(.52,.8))*(1-entry)));
+      }else pts.push(loose);
+      const bridge=[[137,95,-40],[160,99,-19],[180,102,11],[191,126,35]];
+      const tuck=draw?phase(.12,.34):0;
+      const places=[[208,124,-29],[210,100,-23],[211,98,9],[221,133,30]];
+      for(let j=0;j<bridge.length;j++)pts.push(blend(loop[0],blend(bridge[j],places[j],tuck),grip));
+      pts.push(blend(loop[0],seat.point(-12,17,21),grip),...loop);
+      pts.push(seat.point(8,17,-16),[250,107,32],add(p,[5,-7,12]),p);
+      pts[1]=blend(pts[0],pts[2],.54);
+      g.tube(pts,4.55,rose,'yarn',true);
+      g.hook(h.tip,h.dir,h.roll);
+      return;
+    }
     function expand(row){
       if(!row.gate)return row.arc;
       const [x,y,z]=row.gate,v=back?10:15;
@@ -1318,7 +1458,9 @@ function ring3d(g, step, t, magic) {
     const first=chain[0],entry=expand(first)[0];
     const prep=first.gate&&key!=='slst';
     const grip=prep?0:a.through.length&&m.insert?1:h.engaged;
-    const loose=blend(prep?pts.at(-1):approach(first.arc[0],0),ax.point(-8,-5,27),grip);
+    const overTop=key==='sc'&&c!=='chain'||key==='inc';
+    const ringEntry=overTop&&(m.insert||type==='catch'&&a.through.length);
+    const loose=ringEntry?blend(approach(first.arc[0],0),[112,89,-42],m.insert?phase(.24,.57):1):blend(prep?pts.at(-1):approach(first.arc[0],0),ax.point(-8,-5,27),grip);
     const start=prep?blend(loose,entry,.63):loose;
     const winding=type==='catch'?phase(0,.98):lead?.wound;
     if(lead){
@@ -1346,6 +1488,7 @@ function ring3d(g, step, t, magic) {
     const init=chain[0],armed=lead?1-lead.slide:0;
     const pre=approach(init.arc[0],armed);
     pts.push(lead?blend(blend(loose,pre,winding),pts.at(-1),init.thread):loose);
+    const starts=[];
     for(let i=0;i<chain.length;i++){
       const row=chain[i];
       let path=expand(row);
@@ -1367,12 +1510,41 @@ function ring3d(g, step, t, magic) {
         const u=row.thread*(1-phase(.64,.87));
         path.splice(3,0,blend(path[3],ax.point(-10,15,11),u));
       }
-      if(!i){
+      const bridge=overTop&&((m.insert&&!i)||(i===1&&(a.through.length||chain[0].gate))||(i===2&&chain[1].gate));
+      if(bridge){
+        // The feed goes over both strands. During the catch keep this arm
+        // forward of the ring and draw only the captured bight through it.
+        const u=m.insert?phase(.24,.57):1;
+        const d=m.insert?0:chain[i-1].thread??(chain[i-1].gate?1:0);
+        const rear=!h.ring?[[149,95,-63],[167,94,-41],[176,90,-8],[185,108,41],[193,132,56]]:[[128,92,-42],[146,99,-23],[166,110,14],[181,127,32],[196,144,41]];
+        const settled=!h.ring?[[209,129,-32],[208,102,-26],[207,96,0],[211,108,32],[194,139,46]]:[[205,133,-20],[204,115,-14],[204,110,7],[206,122,23],[191,144,37]];
+        if(type==='lift'){
+          const sweep=phase(.25,.55)*(1-phase(.78,1));
+          settled[3]=blend(settled[3],[207,119,15],sweep);
+          settled[4]=blend(settled[4],[191,114,53],sweep);
+        }
+        if(i&&a.through.length&&h.ring){
+          const swing=(type==='lift'?1:phase(.36,.89))*(1-d);
+          rear[0]=blend(rear[0],ax.point(35,-13,-16),swing);
+          rear[1]=blend(rear[1],ax.point(42,-21,4),swing);
+          rear[2]=blend(rear[2],ax.point(55,-28,19),swing);
+        }
+        for(let j=0;j<rear.length;j++){
+          const guide=blend(path[0],blend(rear[j],settled[j],d),u);
+          if(m.insert){
+            const sweep=Math.sin(u*pi);
+            guide[1]-=16*sweep;guide[2]+=39*sweep;
+          }
+          pts.push(guide);
+        }
+        const held=seats[i];
+        pts.push(blend(path[0],ax.point(held.pos-11,7,type==='lift'?17+16*phase(.45,.66):17),u*(type==='lift'?1-phase(.65,.82):1-d)));
+      }else if(!i){
         const f=lead?(lead.thread||lead.slide):1;
         const base=blend(pts.at(-1),path[0],row.gate?.63:0);
         pts.push(blend(path[0],base,f),blend(path[0],blend(base,path[0],.5),f));
       }
-      if(i){
+      if(i&&!bridge){
         const prev=chain[i-1],avg=blend(pts.at(-1),path[0],.5);
         const d=minus(avg,h.tip),l=dot(d,ax.x);
         const around=ax.point(l,Math.max(14,dot(d,ax.y)+3),0);
@@ -1380,12 +1552,136 @@ function ring3d(g, step, t, magic) {
         const strength=prev.held*row.held*(prev.w??1)*contact;
         pts.push(blend(avg,around,strength));
       }
-      pts.push(...path);
+      starts.push(pts.length);pts.push(...path);
     }
     const end=pts.at(-1);
     const held=chain.at(-1).held,delta=minus(end,h.tip);
     const low=ax.point(dot(delta,ax.x)+1,15,-14);
-    pts.push(blend(add(blend(end,p,.52),[3,-7,12]),low,held),blend(add(p,[3,-4,10]),add(p,[5,2,-8]),held),p);
+    const returnLeg=c==='row'&&key!=='ch'&&key!=='slst'?[-4,-7,11]:[5,2,-8];
+    if(h.ring&&key==='sc'){
+      // Keep the leg leading to the securing chain on the near side.
+      const elbow=[245,117,41];
+      pts.push(blend(end,elbow,.61),[260,106,32],[271,106,18],p);
+    }else pts.push(blend(add(blend(end,p,.52),[3,-7,12]),low,held),blend(add(p,[3,-4,10]),add(p,returnLeg),held),p);
+    if((key==='dc'||key==='tr')&&(type==='finish'||type==='catch'&&a.partial)){
+      // Each partial stitch leaves one live loop and a pair of eyes
+      // beneath it. Keep the yarn threaded through all the earlier pairs
+      // as the next pair slides off the shaft and settles above them.
+      const level=a.partial||0,draw=type==='finish',f=draw?phase(.06,.23):0;
+      function eye(k,j,s){
+        const u=s?s.off:1,x=200,y=127-28*k-15*j;
+        const center=s?blend(ax.point(s.pos,0,0),[x,y,27],u):[x,y,27];
+        const tx=unit(blend(ax.x,[0,-1,0],u));
+        const ty=unit(blend(ax.y,[1,0,0],u)),tz=unit(cross(tx,ty)),up=cross(tz,tx);
+        const radius=s?11.65+10*ease((43-s.pos)/26)-5*u:16.65;
+        const arc=Array.from({length:13},(_,i)=>{
+          const a=.68+(2*pi-1.36)*i/12;
+          return add(add(center,scale(tx,(i/12-.5)*13)),add(scale(up,Math.cos(a)*radius),scale(tz,Math.sin(a)*radius)));
+        });
+        const anchor=s?blend(ax.point(Math.min(-4,s.pos),0,0),center,u):center;
+        return {arc,leg:(x,z)=>add(add(anchor,scale(tx,x)),scale(tz,z))};
+      }
+      const front=(k)=>[159,111-28*k,65];
+      const join=(k)=>[237,124-28*k,22];
+      const carry=(k,gate)=>{
+        if(!k)return expand({arc:gate,gate:at(200)});
+        const A=eye(k-1,0),B=eye(k-1,1);
+        return [front(k-1),A.leg(-16,10),A.leg(0,9),B.leg(0,10),...gate,
+          B.leg(0,-10),A.leg(0,-9),A.leg(-15,-10),...carry(k-1,A.arc),join(k-1),...B.arc];
+      };
+      // Two arcs per completed pull sit between the two held loops.
+      const index=2+level*2;
+      const A=eye(level,0,draw?seats[1]:null),B=eye(level,1,draw?seats[2]:null);
+      const gate=draw?A.arc:chain[1].arc;
+      const route=carry(level,gate);
+      const base=level?route[0]:pts[18];
+      const result=pts.slice(0,2);
+      if(draw){
+        const first=pts[5],last=pts[17];
+        result.push(blend(pts[2],front(level),seats[1].off),
+          blend(first,A.leg(-16,10),f),blend(first,A.leg(0,9),f),blend(first,B.leg(0,10),f),
+          ...pts.slice(5,18),blend(last,B.leg(0,-10),f),blend(last,A.leg(0,-9),f),
+          blend(base,A.leg(-15,-10),f));
+      }else{
+        result.push(blend(base,pts[2],winding));
+        const shift=scale(minus(base,start),1-ease(winding/.48));
+        for(const pt of pts.slice(5,18))result.push(add(pt,shift));
+      }
+      const before=level?[238,100-24*(level-1),12]:pts[starts[index]-1];
+      result.push(...route,blend(before,join(level),draw?seats[2].off:0),...(draw?B.arc:chain[index].arc));
+      const next=starts[index+1];
+      if(next!==undefined){
+        result.push(blend(pts[next-1],[238,100-24*level,12],draw?seats[2].off:0),...pts.slice(next));
+      }else result.push(...pts.slice(starts[index]+13));
+      pts.length=0;pts.push(...result);
+    }
+    if(type==='finish'&&['sc','scblo','dec','sc2tog','hdc','hdcblo','inc'].includes(key)){
+      // As each loop clears the nose, tip its axis upright and let it
+      // settle around both legs of the new bight. Keeping these paths
+      // linked prevents a settling loop from cutting through the stitch.
+      const feed=phase(.06,.23);
+      const rings=[],n=seats.length-1,x=lead.l.x;
+      // Five feed points and the thirteen-point bight precede the first join.
+
+      for(let j=0;j<n;j++){
+        const s=seats[j+1],u=s.off;
+        const c=blend(ax.point(s.pos,0,0),[x,119-(n===2?28:20)*j,27],u);
+        const tangent=unit(blend(ax.x,[0,-1,0],u));
+        const side=unit(cross([0,0,1],tangent)),z=cross(tangent,side);
+        const basis={z,point:(a,b,d)=>add(add(c,scale(tangent,a)),add(scale(side,b),scale(z,d)))};
+        const index=starts[j+1],start=index+(chain[j+1].gate?3:0);
+        if(j)pts[index-1]=blend(pts[index-1],[x+37,124-19*(j-1),22],u);
+
+        for(let i=0;i<=12;i++){
+          const a=.68+(2*pi-1.36)*i/12,r=11.65+10*ease((43-s.pos)/26)-3*u;
+          pts[start+i]=basis.point((i/12-.5)*13,r*Math.cos(a),r*Math.sin(a));
+        }
+        const center=blend(ax.point(Math.min(-4,s.pos),0,0),c,u);
+        rings.push({c:center,x:tangent,z:basis.z});
+      }
+      const a=rings[0];
+      // The two legs travel in opposite directions through the same eyes.
+      const point=(r,x,z)=>add(add(r.c,scale(r.x,x)),scale(r.z,z));
+      pts[2]=blend(pts[2],[x-41,111,65],seats[1].off);
+      pts[3]=blend(pts[3],point(a,-20,10),feed);
+      pts[4]=blend(pts[4],point(a,0,9),feed);
+      pts[18]=blend(pts[18],point(a,-19,-10),feed);
+      pts[pts.length-2]=blend(pts.at(-2),blend(pts.at(-3),p,.70),phase(.06,.26));
+      pts.splice(18,0,...rings.slice().reverse().map((r,i)=>blend(pts[17],point(r,0,i===n-1?-9:-10),feed)));
+      pts.splice(5,0,...rings.slice(1).map(r=>blend(pts[5],point(r,0,10),feed)));
+    }
+
+    if(key==='inc'&&a.posts.length){
+      // Keep the complete first post when entering the same opening again.
+      const x=a.posts[0].x;
+      const loop=y=>Array.from({length:13},(_,i)=>{
+        const v=i/12,a=.68+(2*pi-1.36)*v;
+        return [x+18.65*Math.cos(a),y+(.5-v)*13,27+18.65*Math.sin(a)];
+      });
+      const lower=loop(119),upper=loop(91);
+      const last=add(blend([x-6,a.posts[0].top-3,12],p,.52),[3,-7,12]);
+      const post=[[x,91,17],[x,119,18],[x,138,17],
+        [205,134,-23],[207,153,-15],[207,153,15],...lower,
+        [221,153,15],[221,153,-15],[209,129,-32],[208,102,-26],
+        [207,96,0],[211,108,32],[194,139,46],[x+37,124,22],...upper,
+        last,blend(last,p,.70),p];
+      pts.splice(pts.length-3,3,...post);
+      const index=starts[seats.length-1]+(type==='finish'?3:0);
+      const priorFeed=[[x,139,37],[x,119,36],[x,91,37]];
+      if(m.insert){
+        pts[2]=blend([x-41,111,65],pts[2],phase(0,.24));
+        for(let j=3;j<index;j++)pts[j]=blend(priorFeed[0],pts[j],phase(.05,.24));
+      }
+      // Ease the first post to the right to make room for a second pass.
+      // Keep its base and the tie-in to the previous stitch stationary.
+      const bend=m.insert?phase(0,.22):1;
+      for(const pt of [...post.slice(0,-3),...priorFeed]){
+        const f=bend*ease((151-pt[1])/42);
+        pt[0]+=15*f;pt[2]-=17*f;pt[1]+=7*f;
+      }
+      pts.splice(index,0,...priorFeed);
+    }
+
     pts[1]=blend(pts[0],pts[2],.54);
     g.tube(pts,4.55,rose,'yarn',true);
     g.hook(h.tip,h.dir,h.roll);
@@ -1416,7 +1712,14 @@ function ring3d(g, step, t, magic) {
     if(g.solve){
       const id=[key,context,step.type,step.state.stage,step.prev.target,step.state.target,step.prev.partial,
         step.prev.posts.length,step.prev.loops.map(l=>l.id),step.prev.through,step.state.through].join('/');
-      g.solve(sections,id,t,step.type==='ring'||m?.sample?u=>capture(u,false):null,step.state.stage===4?68:36);
+      const sample=u=>capture(u,false);
+      // The extra wraps in tall stitches leave less room for acceleration.
+      sample.continuous=step.type!=='ring';
+      sample.speed=key==='dc'||key==='tr'?(context==='ring' ? .60 : .55):.65;
+      sample.tallLift=(context==='ring'||context==='space')&&step.type==='lift'&&(key==='tr'||key==='dc'||key==='hdc');
+      sample.start=key+'/'+context+JSON.stringify(step.prev);
+      sample.end=key+'/'+context+JSON.stringify(step.state);
+      g.solve(sections,id,t,step.type==='ring'||m?.sample?sample:null,step.state.stage===4?68:36);
     }
   }
   // Reproject the current mesh during inspection. Camera movement does not
